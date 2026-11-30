@@ -3,6 +3,7 @@ import { PoolVariant } from '../../pool.types'
 import { ApiToken } from '@repo/lib/modules/tokens/token.types'
 
 export type PoolActivityTokens = {
+  address?: string
   token?: ApiToken
   amount: string
 }

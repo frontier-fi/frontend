@@ -1,3 +1,4 @@
+import { isDev } from '@repo/lib/config/app.config'
 import { usePathname } from 'next/navigation'
 import { useParams } from 'next/navigation'
 import { ReactNode } from 'react'
@@ -30,6 +31,14 @@ export function useNav() {
       href: '/portfolio',
       label: 'Portfolio',
     },
+    ...(isDev
+      ? [
+          {
+            href: '/activity',
+            label: 'Activity',
+          },
+        ]
+      : []),
     {
       href: '/create',
       label: 'Create',
