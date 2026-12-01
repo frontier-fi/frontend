@@ -10,6 +10,8 @@ import { useQuery as useReactQuery } from '@tanstack/react-query'
 import { PoolEventItem } from '../pool/usePoolEvents'
 import { mergeMultiChainPoolEvents } from './activity.helpers'
 
+export const ACTIVITY_POLL_INTERVAL_MS = 10_000
+
 type UseMultiChainPoolEventsParams = {
   chains: GqlChain[]
   first: number
@@ -62,7 +64,9 @@ export function useMultiChainPoolEvents({ chains, first, type }: UseMultiChainPo
       return mergeMultiChainPoolEvents(fulfilled, first)
     },
     enabled: sortedChains.length > 0,
-    staleTime: 30_000,
+    staleTime: ACTIVITY_POLL_INTERVAL_MS,
+    refetchInterval: ACTIVITY_POLL_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   })
 
   return {

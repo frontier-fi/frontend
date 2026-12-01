@@ -1,11 +1,11 @@
 import { GetPoolEventsDocument } from '@repo/lib/shared/services/api/generated/graphql'
 import { GqlChainValues, GqlPoolEventTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PoolEventItem } from '../pool/usePoolEvents'
-import { useMultiChainPoolEvents } from './useMultiChainPoolEvents'
+import { ACTIVITY_POLL_INTERVAL_MS, useMultiChainPoolEvents } from './useMultiChainPoolEvents'
 
 const mockApolloQuery = vi.fn()
 
@@ -53,6 +53,10 @@ function makeSwapEvent(
 describe('useMultiChainPoolEvents', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('queries one chain per request and merges results sorted newest first', async () => {
@@ -139,5 +143,47 @@ describe('useMultiChainPoolEvents', () => {
 
     expect(result.current.poolEvents).toBeUndefined()
     expect(result.current.error).toBeInstanceOf(Error)
+  })
+
+  it('auto-refreshes every 10 seconds while mounted', async () => {
+    vi.useFakeTimers()
+
+    let callCount = 0
+
+    mockApolloQuery.mockImplementation(async () => {
+      callCount += 1
+      return {
+        data: {
+          poolEvents: [makeSwapEvent(`b${callCount}`, GqlChainValues.Base, 500 + callCount)],
+        },
+      }
+    })
+
+    const { result } = renderHook(
+      () =>
+        useMultiChainPoolEvents({
+          chains: [GqlChainValues.Base],
+          first: 100,
+        }),
+      { wrapper: createWrapper() }
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(mockApolloQuery).toHaveBeenCalledTimes(1)
+    expect(result.current.poolEvents?.map(e => e.id)).toEqual(['b1'])
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ACTIVITY_POLL_INTERVAL_MS)
+    })
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+
+    expect(mockApolloQuery).toHaveBeenCalledTimes(2)
+    expect(result.current.poolEvents?.map(e => e.id)).toEqual(['b2'])
   })
 })
