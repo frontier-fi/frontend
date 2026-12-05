@@ -207,7 +207,7 @@ export function PoolTypeFilters({
   )
 }
 
-export interface PoolNetworkFiltersArgs {
+export interface PoolNetworkFiltersArgs extends ButtonProps {
   toggledNetworks: AppChain[]
   toggleNetwork: (checked: boolean, value: AppChain) => void
   setNetworks: (value: AppChain[] | null) => void
@@ -217,6 +217,7 @@ export function PoolNetworkFilters({
   toggledNetworks,
   toggleNetwork,
   setNetworks,
+  ...buttonProps
 }: PoolNetworkFiltersArgs) {
   const supportedNetworks = useSupportedNetworks()
 
@@ -254,6 +255,7 @@ export function PoolNetworkFilters({
       rounded="md"
       toggleAll={() => setNetworks(null)}
       toggleOption={toggleNetwork}
+      {...buttonProps}
     />
   )
 }

@@ -25,6 +25,7 @@ import { fNum } from '@repo/lib/shared/utils/numbers'
 import React from 'react'
 import { usePool } from '../../PoolProvider'
 import { getBlockExplorerTxUrl } from '@repo/lib/shared/utils/blockExplorer'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { EnsOrAddress } from '@repo/lib/modules/user/EnsOrAddress'
 import { TooltipWithTouch } from '@repo/lib/shared/components/tooltips/TooltipWithTouch'
 import { toSafeHttpsOrRelativeUrl } from '@repo/lib/shared/utils/strings'
@@ -34,21 +35,27 @@ interface Props extends GridProps {
   keyValue: number
 }
 
-function TransactionDetails({
+export function PoolActivityTransactionDetails({
   action,
   tokens,
+  chain,
   ...badgeProps
 }: {
   action: 'swap' | 'add' | 'remove'
   tokens: PoolActivityTokens[]
+  chain?: AppChain
 } & BadgeProps) {
   const tokensWithAmount = tokens.filter(token => token.amount !== '0')
 
   return (
     <HStack wrap="wrap">
       {tokensWithAmount.map((token, index) => {
+        const tokenAddress = token.token?.address ?? token.address
+        const tokenChain = token.token?.chain ?? chain
+        const tokenAlt = token.token?.symbol || tokenAddress || ''
+
         return (
-          <React.Fragment key={token.token?.address}>
+          <React.Fragment key={`${tokenAddress ?? 'unknown'}-${index}`}>
             <Badge
               {...badgeProps}
               alignItems="center"
@@ -59,9 +66,9 @@ function TransactionDetails({
             >
               <HStack gap={['xs', 'sm']}>
                 <TokenIcon
-                  address={token.token?.address}
-                  alt={token.token?.symbol || ''}
-                  chain={token.token?.chain}
+                  address={tokenAddress}
+                  alt={tokenAlt}
+                  chain={tokenChain}
                   logoURI={token.token?.logoURI}
                   size={24}
                 />
@@ -165,7 +172,7 @@ export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
             <HStack>
               <Box
                 backgroundImage={
-                  theme.semanticTokens.colors.chart.pool.scatter[poolEvent.action].label
+                  theme.semanticTokens?.colors?.chart?.pool?.scatter?.[poolEvent.action]?.label
                 }
                 borderRadius="50%"
                 display="inline-block"
@@ -176,8 +183,9 @@ export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
             </HStack>
           </GridItem>
           <GridItem>
-            <TransactionDetails
+            <PoolActivityTransactionDetails
               action={poolEvent.action}
+              chain={chain}
               px="sm"
               py="2"
               tokens={poolEvent.tokens}
