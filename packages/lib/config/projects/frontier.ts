@@ -42,6 +42,9 @@ export const ProjectConfigFrontier: ProjectConfig = {
   delegateOwner: '0xba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1b',
   // Merkl supports Mainnet, Base, and Monad; Sepolia is unsupported (api.merkl.xyz returns 400).
   merklRewardsChains: [GqlChainValues.Mainnet, GqlChainValues.Base, GqlChainValues.Monad],
+  kyberswap: {
+    clientId: 'frontier-finance',
+  },
   options: {
     poolDisplayType: PoolDisplayType.TokenPills,
     hidePoolTags: ['DYNAMIC_ECLP', 'VE8020'],
@@ -75,6 +78,11 @@ export const ProjectConfigFrontier: ProjectConfig = {
         iconType: 'defillama',
         label: 'DefiLlama',
         href: 'https://defillama.com/protocol/frontier-finance',
+      },
+      {
+        iconType: 'debank',
+        label: 'DeBank',
+        href: 'https://debank.com/profile/0xFF00009C1A83Ec25434522ef355b99e9a70000FF',
       },
     ],
     legalLinks: [],
