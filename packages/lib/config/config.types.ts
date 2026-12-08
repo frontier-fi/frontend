@@ -213,7 +213,7 @@ export interface ProjectConfig {
   promoItems?: PromoItem[]
   /** KyberSwap Aggregator API integration (used by the Add Liquidity Zap tab) */
   kyberswap?: {
-    /** Sent as the `x-client-id` header and the onchain `source` tag */
+    /** Sent as the `x-client-id` header on POST /route/build and as the onchain `source` tag */
     clientId: string
     /** Optional override/extension for allowlisted KyberSwap aggregator router addresses */
     allowedRouters?: Address[]

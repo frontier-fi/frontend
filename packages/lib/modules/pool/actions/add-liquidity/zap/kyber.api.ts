@@ -127,13 +127,28 @@ export type KyberBuiltRoute = {
 
 type KyberResponse<T> = { code: number; message: string; data?: T }
 
-// Public API is rate limited (~3 req/s without an API key); space requests out cleanly.
-const MIN_REQUEST_SPACING_MS = 350
-let lastDispatchedAt = 0
+/**
+ * Public API rate limit (observed `x-ratelimit-limit: 20, 10`): 20 requests per 10s per IP, and
+ * CORS preflights count against it. When the limit is hit, KyberSwap's WAF answers with a 429
+ * that carries NO `Access-Control-Allow-Origin` header, so browsers surface it as a CORS error /
+ * `TypeError: Failed to fetch` instead of a readable 429.
+ *
+ * Mitigations:
+ * - GET /routes is sent as a CORS "simple request" (no custom headers) so it needs no preflight.
+ * - A sliding-window limiter keeps us under the budget (with headroom for POST preflights).
+ * - On a 429 or an opaque network failure we pause the whole queue for one window and retry.
+ */
+export const KYBER_RATE_LIMIT_WINDOW_MS = 10_000
+const KYBER_RATE_LIMIT_MAX_REQUESTS = 16
+const KYBER_MAX_RETRIES = 1
+
+let dispatchedAt: number[] = []
+let blockedUntil = 0
 let queueTail: Promise<void> = Promise.resolve()
 
 export function resetKyberThrottleForTests() {
-  lastDispatchedAt = 0
+  dispatchedAt = []
+  blockedUntil = 0
   queueTail = Promise.resolve()
 }
 
@@ -159,6 +174,17 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
+function msUntilNextSlot(now: number): number {
+  dispatchedAt = dispatchedAt.filter(t => now - t < KYBER_RATE_LIMIT_WINDOW_MS)
+
+  const windowWait =
+    dispatchedAt.length >= KYBER_RATE_LIMIT_MAX_REQUESTS
+      ? dispatchedAt[0]! + KYBER_RATE_LIMIT_WINDOW_MS - now
+      : 0
+
+  return Math.max(0, blockedUntil - now, windowWait)
+}
+
 async function waitForThrottleSlot(signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) throw createAbortError()
 
@@ -173,14 +199,23 @@ async function waitForThrottleSlot(signal?: AbortSignal): Promise<void> {
     await previous
     if (signal?.aborted) throw createAbortError()
 
-    const waitMs = Math.max(0, lastDispatchedAt + MIN_REQUEST_SPACING_MS - Date.now())
-    if (waitMs > 0) await sleepWithAbort(waitMs, signal)
+    let waitMs = msUntilNextSlot(Date.now())
+
+    while (waitMs > 0) {
+      await sleepWithAbort(waitMs, signal)
+      waitMs = msUntilNextSlot(Date.now())
+    }
 
     if (signal?.aborted) throw createAbortError()
-    lastDispatchedAt = Date.now()
+    dispatchedAt.push(Date.now())
   } finally {
     release()
   }
+}
+
+/** Assume the rate-limit window is exhausted: hold every queued request until it resets. */
+function pauseForRateLimitWindow() {
+  blockedUntil = Math.max(blockedUntil, Date.now() + KYBER_RATE_LIMIT_WINDOW_MS)
 }
 
 const NO_ROUTE_API_CODES = new Set([4000, 4008, 4221])
@@ -201,15 +236,27 @@ function classifyKyberError(status: number, json?: KyberResponse<unknown>): Kybe
   return 'API_ERROR'
 }
 
-async function kyberRequest<T>(url: string, init?: RequestInit): Promise<T> {
+function isAbort(error: unknown, signal?: AbortSignal) {
+  return signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')
+}
+
+async function kyberRequest<T>(url: string, init?: RequestInit, attempt = 0): Promise<T> {
   const signal = init?.signal ?? undefined
   await waitForThrottleSlot(signal)
 
+  const isPost = !!init?.body
   const clientId = PROJECT_CONFIG.kyberswap?.clientId
 
-  const headers: Record<string, string> = {
-    ...(clientId ? { 'x-client-id': clientId } : {}),
-    ...(init?.body ? { 'content-type': 'application/json' } : {}),
+  // Custom headers force a CORS preflight (which also counts against the rate limit). Only POST
+  // needs them: its JSON content-type preflights anyway, and its URL is constant so the browser
+  // caches that preflight. GET /routes stays header-free so it is sent as a simple request.
+  const headers: Record<string, string> = isPost
+    ? { 'content-type': 'application/json', ...(clientId ? { 'x-client-id': clientId } : {}) }
+    : {}
+
+  const retry = () => {
+    pauseForRateLimitWindow()
+    return kyberRequest<T>(url, init, attempt + 1)
   }
 
   let response: Response
@@ -223,25 +270,32 @@ async function kyberRequest<T>(url: string, init?: RequestInit): Promise<T> {
       },
     })
   } catch (error) {
-    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
-      throw error
-    }
+    if (isAbort(error, signal)) throw error
+
+    // Most likely a CORS-blocked 429 (the browser hides the status), so back off and retry.
+    if (attempt < KYBER_MAX_RETRIES) return retry()
+
+    pauseForRateLimitWindow()
 
     throw new KyberApiError(
-      'API_ERROR',
-      `KyberSwap request failed: ${error instanceof Error ? error.message : 'network error'}`,
+      'RATE_LIMITED',
+      'Could not reach KyberSwap, most likely because its rate limit was reached. Please wait a few seconds and try again.',
       { cause: error }
     )
   }
+
+  if (response.status === 429 && attempt < KYBER_MAX_RETRIES) return retry()
 
   const json = (await response.json().catch(() => undefined)) as KyberResponse<T> | undefined
 
   if (!response.ok || !json || json.code !== 0 || !json.data) {
     const code = classifyKyberError(response.status, json)
 
+    if (code === 'RATE_LIMITED') pauseForRateLimitWindow()
+
     const message =
       code === 'RATE_LIMITED'
-        ? 'KyberSwap rate limit reached. Please wait a moment and try again.'
+        ? 'KyberSwap rate limit reached. Please wait a few seconds and try again.'
         : `KyberSwap: ${json?.message || response.statusText || 'request failed'}`
 
     throw new KyberApiError(code, message)

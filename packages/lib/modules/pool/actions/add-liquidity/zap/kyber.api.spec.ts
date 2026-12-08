@@ -6,6 +6,7 @@ import {
   buildKyberRoute,
   DEFAULT_KYBER_ALLOWED_ROUTERS,
   fetchKyberRoute,
+  KYBER_RATE_LIMIT_WINDOW_MS,
   KyberApiError,
   resetKyberThrottleForTests,
 } from './kyber.api'
@@ -17,12 +18,26 @@ const allowedRouterV2 = DEFAULT_KYBER_ALLOWED_ROUTERS[0]!
 const allowedRouterV3 = DEFAULT_KYBER_ALLOWED_ROUTERS[1]!
 const attackerRouter = '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef' as Address
 
+const okRouteResponse = () =>
+  new Response(
+    JSON.stringify({
+      code: 0,
+      message: 'successfully',
+      data: {
+        routerAddress: allowedRouterV2,
+        routeSummary: { tokenIn, amountIn: '100', tokenOut, amountOut: '50' },
+      },
+    }),
+    { status: 200 }
+  )
+
 describe('kyber.api', () => {
   beforeEach(() => {
     resetKyberThrottleForTests()
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -97,20 +112,29 @@ describe('kyber.api', () => {
     ).rejects.toMatchObject({ code: 'UNTRUSTED_ROUTER' })
   })
 
-  it('classifies 429 as RATE_LIMITED and 4008/404 as NO_ROUTE', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(JSON.stringify({ code: 429, message: 'Too Many Requests' }), { status: 429 })
-        )
-    )
+  it('classifies a repeated 429 as RATE_LIMITED after one retry and 4008/404 as NO_ROUTE', async () => {
+    vi.useFakeTimers()
 
-    await expect(
-      fetchKyberRoute({ chain: GqlChainValues.Mainnet, tokenIn, tokenOut, amountIn: 100n })
-    ).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+    const rateLimited = () =>
+      new Response(JSON.stringify({ code: 429, message: 'Too Many Requests' }), { status: 429 })
 
+    const fetchSpy = vi.fn().mockImplementation(async () => rateLimited())
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const pending = fetchKyberRoute({
+      chain: GqlChainValues.Mainnet,
+      tokenIn,
+      tokenOut,
+      amountIn: 100n,
+    })
+
+    const assertion = expect(pending).rejects.toMatchObject({ code: 'RATE_LIMITED' })
+
+    await vi.advanceTimersByTimeAsync(KYBER_RATE_LIMIT_WINDOW_MS)
+    await assertion
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+    vi.useRealTimers()
     resetKyberThrottleForTests()
 
     vi.stubGlobal(
@@ -125,6 +149,60 @@ describe('kyber.api', () => {
     await expect(
       fetchKyberRoute({ chain: GqlChainValues.Mainnet, tokenIn, tokenOut, amountIn: 100n })
     ).rejects.toMatchObject({ code: 'NO_ROUTE' })
+  })
+
+  it('retries a CORS-blocked rate limit (opaque network failure) after the window resets', async () => {
+    vi.useFakeTimers()
+
+    const fetchSpy = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(okRouteResponse())
+
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const pending = fetchKyberRoute({
+      chain: GqlChainValues.Mainnet,
+      tokenIn,
+      tokenOut,
+      amountIn: 100n,
+    })
+
+    await vi.advanceTimersByTimeAsync(KYBER_RATE_LIMIT_WINDOW_MS - 1)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(pending).resolves.toMatchObject({ routerAddress: allowedRouterV2 })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('sends GET /routes without custom headers so the browser skips the CORS preflight', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(okRouteResponse())
+    vi.stubGlobal('fetch', fetchSpy)
+
+    await fetchKyberRoute({ chain: GqlChainValues.Mainnet, tokenIn, tokenOut, amountIn: 100n })
+
+    const init = fetchSpy.mock.calls[0]![1] as RequestInit
+    expect(init.method).toBeUndefined()
+    expect(init.headers).toEqual({})
+  })
+
+  it('keeps requests within the rate-limit window budget', async () => {
+    vi.useFakeTimers()
+
+    const fetchSpy = vi.fn().mockImplementation(async () => okRouteResponse())
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const requests = Array.from({ length: 20 }, () =>
+      fetchKyberRoute({ chain: GqlChainValues.Mainnet, tokenIn, tokenOut, amountIn: 100n })
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchSpy).toHaveBeenCalledTimes(16)
+
+    await vi.advanceTimersByTimeAsync(KYBER_RATE_LIMIT_WINDOW_MS)
+    await Promise.all(requests)
+    expect(fetchSpy).toHaveBeenCalledTimes(20)
   })
 
   it('aborts queued requests without calling fetch', async () => {
