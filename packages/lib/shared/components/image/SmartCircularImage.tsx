@@ -14,11 +14,12 @@ interface SmartCircularImageProps {
 const OPTIMIZED_REMOTE_HOSTS = new Set([
   'assets.coingecko.com',
   'coin-images.coingecko.com',
-  'raw.githubusercontent.com',
   'assets.smold.app',
 ])
 
-function canOptimizeImageSrc(src: string): boolean {
+const FRONTIER_RAW_GITHUB_PATH_PREFIX = '/frontier-fi/'
+
+export function canOptimizeImageSrc(src: string): boolean {
   if (!src || src.startsWith('/') || src.startsWith('data:') || src.startsWith('blob:')) {
     return true
   }
@@ -26,10 +27,17 @@ function canOptimizeImageSrc(src: string): boolean {
   try {
     const parsed = new URL(src)
     if (parsed.protocol !== 'https:') return false
-    return (
-      OPTIMIZED_REMOTE_HOSTS.has(parsed.hostname) ||
-      parsed.hostname.endsWith('.githubusercontent.com')
-    )
+    if (OPTIMIZED_REMOTE_HOSTS.has(parsed.hostname)) return true
+
+    if (parsed.hostname === 'raw.githubusercontent.com') {
+      return (
+        parsed.port === '' &&
+        parsed.search === '' &&
+        parsed.pathname.startsWith(FRONTIER_RAW_GITHUB_PATH_PREFIX)
+      )
+    }
+
+    return false
   } catch {
     return false
   }

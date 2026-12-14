@@ -29,10 +29,9 @@ const nextConfig: NextConfig = {
       {
         protocol: 'https',
         hostname: 'raw.githubusercontent.com',
-      },
-      {
-        protocol: 'https',
-        hostname: '*.githubusercontent.com',
+        port: '',
+        pathname: '/frontier-fi/**',
+        search: '',
       },
       {
         protocol: 'https',
