@@ -81,7 +81,7 @@ export type ClientErrorContext = {
 
 export type ClientErrorPayload = {
   category: ClientErrorCategory
-  severity?: 'fatal' | 'error'
+  severity?: 'fatal' | 'error' | 'warn'
   flow?: CriticalFlow
   fingerprint?: string
   errorName?: string
@@ -310,6 +310,69 @@ export function getErrorFingerprint(
   return undefined
 }
 
+const EXPECTED_ESTIMATE_GAS_REVERT_NAMES = new Set([
+  'AmountInAboveMax',
+  'ERC20InsufficientBalance',
+  'ERC20InsufficientAllowance',
+])
+
+const EXPECTED_ESTIMATE_GAS_CASE_SENSITIVE_TERMS = [
+  'TRANSFER_FROM_FAILED',
+  'AmountInAboveMax',
+  'ERC20InsufficientBalance',
+  'ERC20InsufficientAllowance',
+]
+
+const EXPECTED_ESTIMATE_GAS_CASE_INSENSITIVE_TERMS = [
+  'transfer amount exceeds balance',
+  'insufficient allowance',
+  'transfer amount exceeds allowance',
+]
+
+/**
+ * Returns true for expected balance/allowance/slippage reverts during gas estimation
+ * so they are logged as warnings rather than fatal/error alerts.
+ */
+export function isExpectedEstimateGasError(input: {
+  errorName?: string
+  queryKey?: unknown
+  message?: string
+  shortMessage?: string
+  decodedRevert?: unknown
+}): boolean {
+  const isEstimateGas =
+    input.errorName === 'EstimateGasExecutionError' ||
+    (Array.isArray(input.queryKey) && input.queryKey[0] === 'estimateGas')
+
+  if (!isEstimateGas) return false
+
+  if (
+    input.decodedRevert &&
+    typeof input.decodedRevert === 'object' &&
+    'errorName' in input.decodedRevert &&
+    typeof (input.decodedRevert as { errorName?: unknown }).errorName === 'string' &&
+    EXPECTED_ESTIMATE_GAS_REVERT_NAMES.has((input.decodedRevert as { errorName: string }).errorName)
+  ) {
+    return true
+  }
+
+  for (const candidate of [input.message, input.shortMessage]) {
+    if (typeof candidate !== 'string' || candidate.length === 0) continue
+
+    if (EXPECTED_ESTIMATE_GAS_CASE_SENSITIVE_TERMS.some(term => candidate.includes(term))) {
+      return true
+    }
+
+    const lower = candidate.toLowerCase()
+
+    if (EXPECTED_ESTIMATE_GAS_CASE_INSENSITIVE_TERMS.some(term => lower.includes(term))) {
+      return true
+    }
+  }
+
+  return false
+}
+
 export function safeJsonStringify(value: unknown): string {
   const seen = new WeakSet<object>()
 
@@ -434,8 +497,20 @@ export function reportClientError(payload: ClientErrorPayload): void {
     const message = payload.message ?? ''
     const flow = payload.flow ?? getCriticalFlow(url)
     const fingerprint = payload.fingerprint ?? getErrorFingerprint(message, payload.decodedRevert)
+
+    const isExpectedEstimateGas = isExpectedEstimateGasError({
+      errorName: payload.errorName,
+      queryKey: payload.queryKey,
+      message,
+      shortMessage: payload.shortMessage,
+      decodedRevert: payload.decodedRevert,
+    })
+
     const isCritical = !!flow && !isSwapWithNoPathsError(message)
-    const severity = payload.severity ?? (isCritical ? 'fatal' : 'error')
+
+    const severity =
+      payload.severity ?? (isExpectedEstimateGas ? 'warn' : isCritical ? 'fatal' : 'error')
+
     const dedupeKey = `${payload.category}|${payload.errorName ?? ''}|${message}|${url}`
 
     if (!shouldSendDeduplicatedClientError(dedupeKey)) {
@@ -583,7 +658,7 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
 
   const rawSeverity =
     Object.hasOwn(record, 'severity') &&
-    (record.severity === 'fatal' || record.severity === 'error')
+    (record.severity === 'fatal' || record.severity === 'error' || record.severity === 'warn')
       ? record.severity
       : undefined
 
@@ -621,9 +696,22 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
   const derivedFlow = hasAllowedUrl ? getCriticalFlow(url) : undefined
   const flow = rawFlow && derivedFlow && rawFlow === derivedFlow ? derivedFlow : undefined
 
+  const decodedRevert = Object.hasOwn(record, 'decodedRevert') ? record.decodedRevert : undefined
+  const queryKey = Object.hasOwn(record, 'queryKey') ? record.queryKey : undefined
+
+  const isExpectedEstimateGas = isExpectedEstimateGasError({
+    errorName,
+    queryKey,
+    message: normalizedMessage,
+    shortMessage,
+    decodedRevert,
+  })
+
   let severity: 'fatal' | 'error' | 'warn' | undefined = rawSeverity
 
-  if (severity === 'fatal') {
+  if (isExpectedEstimateGas) {
+    severity = 'warn'
+  } else if (severity === 'fatal') {
     const isAllowedFatal =
       hasAllowedUrl &&
       !isSwapWithNoPathsError(normalizedMessage) &&
@@ -647,7 +735,7 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
     return new Response(null, { status: 204 })
   }
 
-  let level: 'error' | 'warn' = 'error'
+  let level: 'error' | 'warn' = severity === 'warn' ? 'warn' : 'error'
 
   if (isHighSeverityClientError(severity, category) && !allowHighSeverityLogForIp(clientIp)) {
     level = 'warn'
@@ -662,8 +750,6 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
       ? (record.extra as Record<string, unknown>)
       : undefined
 
-  const decodedRevert = Object.hasOwn(record, 'decodedRevert') ? record.decodedRevert : undefined
-  const queryKey = Object.hasOwn(record, 'queryKey') ? record.queryKey : undefined
   const variables = Object.hasOwn(record, 'variables') ? record.variables : undefined
 
   logServerEvent({
