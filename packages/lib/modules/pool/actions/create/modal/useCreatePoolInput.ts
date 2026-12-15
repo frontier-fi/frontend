@@ -7,7 +7,7 @@ import { parseAmount } from '@repo/lib/shared/utils/numbers'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { CreatePoolInput } from '../types'
 import { calculateRotationComponents } from '../steps/details/gyro.helpers'
-import { getDefaultPaysYieldFees } from '../helpers'
+import { getDefaultPaysYieldFees, isGyroEllipticPool } from '../helpers'
 
 export function useCreatePoolInput(chainId: number): CreatePoolInput {
   const { poolCreationForm, eclpConfigForm } = usePoolCreationForm()
@@ -41,6 +41,16 @@ export function useCreatePoolInput(chainId: number): CreatePoolInput {
   const resolvedPoolCreator = isDev ? poolCreator : zeroAddress
   const resolvedEnableDonation = isDev ? enableDonation : false
 
+  const resolvedPoolHooksContract = poolHooksContract ? poolHooksContract : zeroAddress
+
+  const resolvedDisableUnbalancedLiquidity = isDev
+    ? disableUnbalancedLiquidity
+    : isGyroEllipticPool(poolType)
+      ? true
+      : resolvedPoolHooksContract !== zeroAddress
+        ? disableUnbalancedLiquidity
+        : false
+
   const baseInput: CreatePoolV3BaseInput = {
     chainId,
     protocolVersion: 3 as const,
@@ -50,8 +60,8 @@ export function useCreatePoolInput(chainId: number): CreatePoolInput {
     swapFeeManager: resolvedSwapFeeManager,
     pauseManager: resolvedPauseManager,
     enableDonation: resolvedEnableDonation,
-    poolHooksContract: poolHooksContract ? poolHooksContract : zeroAddress,
-    disableUnbalancedLiquidity,
+    poolHooksContract: resolvedPoolHooksContract,
+    disableUnbalancedLiquidity: resolvedDisableUnbalancedLiquidity,
     tokens: poolTokens.map(({ address, rateProvider, paysYieldFees, data }) => {
       const tokenAddress = isSameAddress(address, nativeAsset) ? wNativeAsset : address
       if (!tokenAddress) throw new Error('token address missing for pool creation')

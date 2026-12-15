@@ -1,5 +1,5 @@
 import { Pool } from '../../../pool.types'
-import { isBoosted } from '../../../pool.helpers'
+import { isBoosted, isGyroEPool } from '../../../pool.helpers'
 import { shouldUseRecoveryRemoveLiquidity } from '../../LiquidityActionHelpers'
 import { RemoveLiquidityType } from '../remove-liquidity.types'
 import { BoostedProportionalRemoveLiquidityV3Handler } from './BoostedProportionalRemoveLiquidityV3.handler'
@@ -18,6 +18,10 @@ export function selectRemoveLiquidityHandler(
 
   if (isBoosted(pool)) {
     return new BoostedProportionalRemoveLiquidityV3Handler(pool)
+  }
+
+  if (isGyroEPool(pool)) {
+    return new ProportionalRemoveLiquidityV3Handler(pool)
   }
 
   if (kind === RemoveLiquidityType.SingleToken) {
