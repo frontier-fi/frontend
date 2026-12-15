@@ -232,6 +232,75 @@ describe('error-logger', () => {
       expect(fetchSpy).toHaveBeenCalledTimes(2)
     })
 
+    it('downgrades expected estimateGas balance/allowance/slippage reverts to warn even on critical flows', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null))
+
+      reportClientError({
+        category: 'react-query',
+        errorName: 'EstimateGasExecutionError',
+        message: 'Execution reverted with reason: TRANSFER_FROM_FAILED.',
+        url: 'https://app.frontier.fi/pools/monad/v3/0x123/add-liquidity',
+      })
+
+      reportClientError({
+        category: 'react-query',
+        queryKey: ['estimateGas', { chainId: 143 }],
+        errorName: 'ContractFunctionExecutionError',
+        message: 'Execution reverted for an unknown reason.',
+        decodedRevert: { errorName: 'AmountInAboveMax' },
+        url: 'https://app.frontier.fi/pools/monad/v3/0x123/add-liquidity',
+      })
+
+      reportClientError({
+        category: 'react-query',
+        queryKey: ['estimateGas', { chainId: 1 }],
+        message: 'ERC20: transfer amount exceeds balance',
+        url: 'https://app.frontier.fi/swap/ethereum/ETH/USDC',
+      })
+
+      reportClientError({
+        category: 'react-query',
+        queryKey: ['estimateGas', { chainId: 1 }],
+        message: 'ERC20: insufficient allowance',
+        url: 'https://app.frontier.fi/swap/ethereum/ETH/USDC',
+      })
+
+      reportClientError({
+        category: 'react-query',
+        errorName: 'EstimateGasExecutionError',
+        message: 'Execution reverted for an unknown reason.',
+        url: 'https://app.frontier.fi/pools/monad/v3/0x123/add-liquidity',
+      })
+
+      reportClientError({
+        category: 'wagmi-mutation',
+        message: 'Execution reverted with reason: TRANSFER_FROM_FAILED.',
+        url: 'https://app.frontier.fi/pools/monad/v3/0x123/add-liquidity',
+      })
+
+      expect(fetchSpy).toHaveBeenCalledTimes(6)
+
+      const bodies = fetchSpy.mock.calls.map(call => JSON.parse(call[1]?.body as string))
+
+      expect(bodies[0]).toMatchObject({
+        severity: 'warn',
+        fingerprint: 'TransferFromFailed',
+        flow: 'add-liquidity',
+      })
+
+      expect(bodies[1]).toMatchObject({ severity: 'warn', fingerprint: 'AmountInAboveMax' })
+
+      expect(bodies[2]).toMatchObject({
+        severity: 'warn',
+        fingerprint: 'TransferAmountExceedsBalance',
+      })
+
+      expect(bodies[3]).toMatchObject({ severity: 'warn' })
+      expect(bodies[4]).toMatchObject({ severity: 'fatal' })
+      expect(bodies[5]).toMatchObject({ severity: 'fatal' })
+    })
+
     it('reports KyberSwap unsupported router ABI errors as fatal with structured selector metadata', () => {
       vi.stubEnv('NODE_ENV', 'production')
       const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null))
@@ -751,6 +820,104 @@ describe('error-logger', () => {
         level: 'error',
         severity: 'fatal',
         category: 'tx-receipt-timeout',
+      })
+    })
+
+    it('logs expected estimateGas reverts as level:warn without consuming the per-IP high-severity cap', async () => {
+      process.env.ALLOWED_ORIGINS = ALLOWED_ORIGIN
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      // Older client sending severity: fatal for TRANSFER_FROM_FAILED during estimateGas -> forced to warn
+      const expectedRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'add-liquidity',
+            errorName: 'EstimateGasExecutionError',
+            queryKey: ['estimateGas', { chainId: 143 }],
+            url: 'https://app.frontier.fi/pools/monad/v3/0x123/add-liquidity',
+            message: 'Execution reverted with reason: TRANSFER_FROM_FAILED.',
+          },
+          { 'do-connecting-ip': '203.0.113.80' }
+        )
+      )
+
+      expect(expectedRes.status).toBe(204)
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+      expect(errorSpy).not.toHaveBeenCalled()
+
+      expect(JSON.parse(warnSpy.mock.calls[0]?.[0] as string)).toMatchObject({
+        level: 'warn',
+        severity: 'warn',
+        flow: 'add-liquidity',
+      })
+
+      // Explicit severity: 'warn' from client logs at level: 'warn'
+      const explicitWarnRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'warn',
+            url: 'https://app.frontier.fi/pools',
+            message: 'Benign client warning',
+          },
+          { 'do-connecting-ip': '203.0.113.80' }
+        )
+      )
+
+      expect(explicitWarnRes.status).toBe(204)
+      expect(warnSpy).toHaveBeenCalledTimes(2)
+
+      expect(JSON.parse(warnSpy.mock.calls[1]?.[0] as string)).toMatchObject({
+        level: 'warn',
+        severity: 'warn',
+      })
+
+      // Subsequent genuine fatal error from the same IP still logs as level: error (cap not burned)
+      const fatalRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'add-liquidity',
+            errorName: 'EstimateGasExecutionError',
+            url: 'https://app.frontier.fi/pools/monad/v3/0x123/add-liquidity',
+            message: 'Execution reverted for an unknown reason.',
+          },
+          { 'do-connecting-ip': '203.0.113.80' }
+        )
+      )
+
+      expect(fatalRes.status).toBe(204)
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+
+      expect(JSON.parse(errorSpy.mock.calls[0]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'fatal',
+      })
+
+      // Non-estimateGas TRANSFER_FROM_FAILED (e.g. wagmi-mutation) still logs at level: error
+      const mutationRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'wagmi-mutation',
+            severity: 'fatal',
+            flow: 'add-liquidity',
+            url: 'https://app.frontier.fi/pools/monad/v3/0x123/add-liquidity',
+            message: 'Execution reverted with reason: TRANSFER_FROM_FAILED.',
+          },
+          { 'do-connecting-ip': '203.0.113.81' }
+        )
+      )
+
+      expect(mutationRes.status).toBe(204)
+      expect(errorSpy).toHaveBeenCalledTimes(2)
+
+      expect(JSON.parse(errorSpy.mock.calls[1]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'fatal',
       })
     })
   })
