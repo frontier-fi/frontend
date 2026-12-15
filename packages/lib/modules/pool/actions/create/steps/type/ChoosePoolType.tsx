@@ -2,7 +2,7 @@ import { type Control, Controller } from 'react-hook-form'
 import { PoolCreationForm, SupportedPoolTypes } from '../../types'
 import { VStack, Text, RadioGroup, Stack, Radio, HStack } from '@chakra-ui/react'
 import { POOL_TYPES, INITIAL_POOL_CREATION_FORM } from '../../constants'
-import { getSwapFeePercentageOptions } from '../../helpers'
+import { getSwapFeePercentageOptions, isGyroEllipticPool } from '../../helpers'
 import { InfoIconPopover } from '../../InfoIconPopover'
 import { usePoolCreationForm } from '../../PoolCreationFormProvider'
 import { useWatch } from 'react-hook-form'
@@ -34,6 +34,7 @@ export function ChoosePoolType({ control }: { control: Control<PoolCreationForm>
                 network,
                 swapFeePercentage: getSwapFeePercentageOptions(value)[0].value,
                 poolType: value,
+                disableUnbalancedLiquidity: isGyroEllipticPool(value),
               })
             }}
             value={field.value}

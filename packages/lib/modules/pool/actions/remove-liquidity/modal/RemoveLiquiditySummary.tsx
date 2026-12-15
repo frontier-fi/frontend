@@ -29,6 +29,7 @@ export function RemoveLiquiditySummary({
     transactionSteps,
     humanBptIn,
     totalUSDValue,
+    totalUsdFromBprPrice,
     amountsOut,
     hasQuoteContext,
     removeLiquidityTxHash,
@@ -115,6 +116,7 @@ export function RemoveLiquiditySummary({
               <PoolActionsPriceImpactDetails
                 bptAmount={parseAmount(humanBptIn, 18)}
                 slippage={slippage}
+                totalUsdFromBprPrice={totalUsdFromBprPrice}
                 totalUSDValue={totalUSDValue}
               />
             </VStack>

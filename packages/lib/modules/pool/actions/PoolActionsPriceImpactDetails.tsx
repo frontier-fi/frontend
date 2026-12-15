@@ -24,6 +24,7 @@ import { BPT_DECIMALS } from '../pool.constants'
 interface PoolActionsPriceImpactDetailsProps {
   bptAmount: bigint | undefined
   totalUSDValue: string
+  totalUsdFromBprPrice?: string
   slippage: string
   isAddLiquidity?: boolean
   isLoading?: boolean
@@ -33,6 +34,7 @@ interface PoolActionsPriceImpactDetailsProps {
 export function PoolActionsPriceImpactDetails({
   bptAmount,
   totalUSDValue,
+  totalUsdFromBprPrice,
   slippage,
   isAddLiquidity = false,
   isLoading = false,
@@ -45,7 +47,12 @@ export function PoolActionsPriceImpactDetails({
 
   const priceImpactLabel = isNumber(priceImpact) ? fNum('priceImpact', priceImpact) : '-'
 
-  const priceImpactUsd = bn(priceImpact || 0).times(totalUSDValue)
+  const priceImpactBaseUsd =
+    !isAddLiquidity && totalUsdFromBprPrice && bn(totalUsdFromBprPrice).gt(0)
+      ? totalUsdFromBprPrice
+      : totalUSDValue
+
+  const priceImpactUsd = bn(priceImpact || 0).times(priceImpactBaseUsd)
   const maxSlippageUsd = bn(slippage).div(100).times(totalUSDValue)
 
   const currentShareOfPool = calcUserShareOfPool(pool)

@@ -38,7 +38,7 @@ import { SafeAppAlert } from '@repo/lib/shared/components/alerts/SafeAppAlert'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
 import { TooltipWithTouch } from '@repo/lib/shared/components/tooltips/TooltipWithTouch'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
-import { isBoosted } from '../../../pool.helpers'
+import { isBoosted, isGyroEPool } from '../../../pool.helpers'
 import { SettingsAlert } from '@repo/lib/modules/user/settings/SettingsAlert'
 import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import { useIsSafeAccount } from '@repo/lib/modules/web3/safe.hooks'
@@ -51,10 +51,18 @@ export function RemoveLiquidityForm() {
   const { pool } = usePool()
 
   const title = 'Remove liquidity'
-  const isDisabledSingleTokenTab = isBoosted(pool) || pool.dynamicData.isInRecoveryMode
+
+  const isDisabledSingleTokenTab =
+    isBoosted(pool) || isGyroEPool(pool) || pool.dynamicData.isInRecoveryMode
 
   const tabTooltipLabel = isDisabledSingleTokenTab
-    ? `${isBoosted(pool) ? 'Rehyped pools' : 'Pools in recovery mode'} do not support single token removes`
+    ? `${
+        isBoosted(pool)
+          ? 'Rehyped pools'
+          : isGyroEPool(pool)
+            ? 'Gyro E-CLP pools'
+            : 'Pools in recovery mode'
+      } do not support single token removes`
     : undefined
 
   const TABS: ButtonGroupOption[] = [
@@ -80,6 +88,7 @@ export function RemoveLiquidityForm() {
     validTokens,
     humanBptInPercent,
     totalUSDValue,
+    totalUsdFromBprPrice,
     priceImpactQuery,
     previewModalDisclosure,
     isDisabled,
@@ -273,6 +282,7 @@ export function RemoveLiquidityForm() {
                       bptAmount={parseAmount(humanBptIn, 18)}
                       isLoading={isFetching}
                       slippage={slippage}
+                      totalUsdFromBprPrice={totalUsdFromBprPrice}
                       totalUSDValue={totalUSDValue}
                     />
                   }
