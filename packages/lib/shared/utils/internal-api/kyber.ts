@@ -13,13 +13,13 @@ export const KYBER_GATEWAY_API_URL = 'https://api.kyberswap.com/swap'
 export const KYBER_PUBLIC_API_URL = 'https://aggregator-api.kyberswap.com'
 export const KYBER_TOKENS_API_URL = 'https://ks-setting.kyberswap.com/api/v1/tokens'
 
-const KYBER_CHAIN_IDS: Record<string, number> = {
-  ethereum: 1,
-  base: 8453,
-  monad: 143,
-}
+const KYBER_CHAIN_IDS = new Map<string, number>([
+  ['ethereum', 1],
+  ['base', 8453],
+  ['monad', 143],
+])
 
-const ALLOWED_KYBER_CHAINS = new Set<string>(Object.keys(KYBER_CHAIN_IDS))
+const ALLOWED_KYBER_CHAINS = new Set<string>(KYBER_CHAIN_IDS.keys())
 const EVM_ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/
 const POSITIVE_INT_REGEX = /^[1-9]\d{0,77}$/
 
@@ -782,9 +782,9 @@ export async function getKyberTokensProxy(request: NextRequest): Promise<Respons
   }
 
   const chain = request.nextUrl.searchParams.get('chain')?.trim().toLowerCase() || ''
-  const chainId = KYBER_CHAIN_IDS[chain]
+  const chainId = KYBER_CHAIN_IDS.get(chain)
 
-  if (!chainId) {
+  if (chainId === undefined) {
     return createBadRequestResponse('Unsupported chain')
   }
 
