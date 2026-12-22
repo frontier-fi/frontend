@@ -582,7 +582,16 @@ describe('getKyberTokensProxy', () => {
       ).status
     ).toBe(403)
 
-    for (const chain of ['sepolia', 'polygon', '']) {
+    for (const chain of [
+      'sepolia',
+      'polygon',
+      '',
+      '__proto__',
+      'constructor',
+      'toString',
+      'valueOf',
+      'hasOwnProperty',
+    ]) {
       expect((await getKyberTokensProxy(buildTokensGetRequest(chain))).status).toBe(400)
     }
 
