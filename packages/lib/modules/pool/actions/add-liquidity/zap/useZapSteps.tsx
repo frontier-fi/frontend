@@ -402,12 +402,15 @@ export function useZapSteps({
           onSubmitError={error => {
             if (!isBundleTooLargeError(error)) return
             const failedSize = buildTxBatch(currentStep).length
-            const nextLimit = getReducedMaxBatchCalls(failedSize)
+            const nextLimit = getReducedMaxBatchCalls(failedSize, error)
             setMaxBatchCalls(nextLimit)
 
             toast({
               title: 'Splitting zap into smaller batches',
-              description: `Your wallet limited this bundle (${failedSize} calls). Retrying in batches of up to ${nextLimit} calls.`,
+              description:
+                nextLimit === 1
+                  ? `Your wallet limited this bundle (${failedSize} calls). Retrying as individual transactions.`
+                  : `Your wallet limited this bundle (${failedSize} calls). Retrying in batches of up to ${nextLimit} calls.`,
               status: 'info',
               duration: 6000,
               isClosable: true,

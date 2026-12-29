@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useTransactionSteps } from '@repo/lib/modules/transactions/transaction-steps/useTransactionSteps'
 import { isHash, Address } from 'viem'
 import { useParams } from 'next/navigation'
@@ -10,9 +11,13 @@ import { useIsPoolInitialized } from '@repo/lib/modules/pool/queries/useIsPoolIn
 import { useSignPermit2InitializeStep } from '@repo/lib/modules/pool/actions/initialize/useSignPermit2InitializeStep'
 import { usePermit2ApprovalSteps } from '@repo/lib/modules/tokens/approvals/permit2/usePermit2ApprovalSteps'
 import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
+import { useEip5792MaxBatchCalls } from '@repo/lib/modules/transactions/transaction-steps/eip5792/useEip5792MaxBatchCalls'
+import {
+  useChunkedBatchSteps,
+  useEip5792BatchErrorHandler,
+} from '@repo/lib/modules/transactions/transaction-steps/eip5792/useChunkedBatchSteps'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
-import { getApprovalAndAddSteps } from '@repo/lib/modules/pool/actions/add-liquidity/useAddLiquiditySteps'
 import { useInitializePoolStep } from './useInitializePoolStep'
 import { CreatePoolInput } from '../types'
 
@@ -32,6 +37,8 @@ export function usePoolCreationTransactions({
   const { poolType, protocolVersion } = createPoolInput
   const { amountsIn, wethIsEth, chainId } = initPoolInput
   const shouldBatchTransactions = useShouldBatchTransactions()
+  const [maxBatchCalls, setMaxBatchCalls] = useEip5792MaxBatchCalls()
+  const handleBatchSubmitError = useEip5792BatchErrorHandler(setMaxBatchCalls)
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
 
   const {
@@ -76,16 +83,41 @@ export function usePoolCreationTransactions({
       enabled: !shouldUseSignatures,
     })
 
-  const initV3PoolStep = useInitializePoolStep({ initPoolInput, poolAddress, poolType })
+  const initV3PoolStep = useInitializePoolStep({
+    initPoolInput,
+    poolAddress,
+    poolType,
+    onBatchSubmitError: handleBatchSubmitError,
+  })
 
-  const v3Steps = getApprovalAndAddSteps({
-    shouldUseSignatures,
-    signPermit2Step,
-    permit2ApprovalSteps,
-    tokenApprovalSteps,
+  const shouldUsePermit2Signatures = isPermit2 && shouldUseSignatures && !!signPermit2Step
+  const shouldUsePermit2Transactions = isPermit2 && !shouldUseSignatures && !!permit2ApprovalSteps
+
+  const approvalSteps = useMemo(
+    () =>
+      shouldUsePermit2Transactions
+        ? [...tokenApprovalSteps, ...permit2ApprovalSteps]
+        : tokenApprovalSteps,
+    [shouldUsePermit2Transactions, tokenApprovalSteps, permit2ApprovalSteps]
+  )
+
+  const resetKey = useMemo(
+    () =>
+      `${poolAddress ?? ''}:${amountsIn
+        .map(amount => `${amount.address.toLowerCase()}:${amount.rawAmount.toString()}`)
+        .join(',')}`,
+    [poolAddress, amountsIn]
+  )
+
+  const v3Steps = useChunkedBatchSteps({
+    chainId,
+    approvalSteps,
+    actionStep: initV3PoolStep,
     shouldBatchTransactions,
-    isPermit2,
-    addLiquidityStep: initV3PoolStep,
+    maxBatchCalls,
+    onBatchSubmitError: handleBatchSubmitError,
+    signStep: shouldUsePermit2Signatures ? signPermit2Step : undefined,
+    resetKey,
   })
 
   const steps = [createPoolStep, ...v3Steps]

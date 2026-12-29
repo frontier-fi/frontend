@@ -4,6 +4,7 @@ import {
   frontierCompositeLiquidityRouterBoostedAbiExtended,
   frontierRouterAbiExtended,
 } from '@frontier-fi/sdk'
+import { isBundleTooLargeError } from '@repo/lib/modules/transactions/transaction-steps/eip5792/eip5792.batching'
 import { isSwapWithNoPathsError } from './error-filters'
 import { readRequestBodyWithCap } from './internal-api/body'
 import {
@@ -129,7 +130,8 @@ export function getCriticalFlow(url?: string): CriticalFlow | undefined {
  */
 export function getErrorFingerprint(
   errorMessage = '',
-  decodedRevert?: unknown
+  decodedRevert?: unknown,
+  shortMessage?: string
 ): string | undefined {
   if (
     decodedRevert &&
@@ -142,6 +144,10 @@ export function getErrorFingerprint(
     if (decodedName && decodedName !== 'Result') {
       return decodedName
     }
+  }
+
+  if (isBundleTooLargeError({ message: errorMessage, shortMessage })) {
+    return 'Eip5792BundleTooLarge'
   }
 
   if (!errorMessage) return undefined
@@ -373,6 +379,23 @@ export function isExpectedEstimateGasError(input: {
   return false
 }
 
+/**
+ * Returns true for recoverable EIP-5792 bundle-size rejections (code 5740)
+ * which trigger automatic batch splitting into smaller consecutive bundles.
+ */
+export function isExpectedBundleTooLargeError(input: {
+  category?: ClientErrorCategory
+  message?: string
+  shortMessage?: string
+}): boolean {
+  if (input.category !== 'wagmi-mutation') return false
+
+  return isBundleTooLargeError({
+    message: input.message,
+    shortMessage: input.shortMessage,
+  })
+}
+
 export function safeJsonStringify(value: unknown): string {
   const seen = new WeakSet<object>()
 
@@ -496,7 +519,8 @@ export function reportClientError(payload: ClientErrorPayload): void {
     const url = payload.url ?? window.location.href
     const message = payload.message ?? ''
     const flow = payload.flow ?? getCriticalFlow(url)
-    const fingerprint = payload.fingerprint ?? getErrorFingerprint(message, payload.decodedRevert)
+    const fingerprint =
+      payload.fingerprint ?? getErrorFingerprint(message, payload.decodedRevert, payload.shortMessage)
 
     const isExpectedEstimateGas = isExpectedEstimateGasError({
       errorName: payload.errorName,
@@ -506,10 +530,17 @@ export function reportClientError(payload: ClientErrorPayload): void {
       decodedRevert: payload.decodedRevert,
     })
 
+    const isExpectedBundleTooLarge = isExpectedBundleTooLargeError({
+      category: payload.category,
+      message,
+      shortMessage: payload.shortMessage,
+    })
+
     const isCritical = !!flow && !isSwapWithNoPathsError(message)
 
     const severity =
-      payload.severity ?? (isExpectedEstimateGas ? 'warn' : isCritical ? 'fatal' : 'error')
+      payload.severity ??
+      (isExpectedEstimateGas || isExpectedBundleTooLarge ? 'warn' : isCritical ? 'fatal' : 'error')
 
     const dedupeKey = `${payload.category}|${payload.errorName ?? ''}|${message}|${url}`
 
@@ -707,9 +738,15 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
     decodedRevert,
   })
 
+  const isExpectedBundleTooLarge = isExpectedBundleTooLargeError({
+    category,
+    message: normalizedMessage,
+    shortMessage,
+  })
+
   let severity: 'fatal' | 'error' | 'warn' | undefined = rawSeverity
 
-  if (isExpectedEstimateGas) {
+  if (isExpectedEstimateGas || isExpectedBundleTooLarge) {
     severity = 'warn'
   } else if (severity === 'fatal') {
     const isAllowedFatal =

@@ -26,6 +26,7 @@ const addLiquidityStepId = 'add-liquidity'
 export type AddLiquidityStepParams = AddLiquidityBuildQueryParams & {
   wantsProportional?: boolean
   refetchQuote?: () => Promise<void>
+  onBatchSubmitError?: (error: Error, currentStep: TransactionStep) => void
 }
 
 export function useAddLiquidityStep(params: AddLiquidityStepParams): TransactionStep {
@@ -36,7 +37,7 @@ export function useAddLiquidityStep(params: AddLiquidityStepParams): Transaction
   const isRefreshingRef = useRef(false)
   const autoRefreshedRef = useRef(false)
 
-  const { simulationQuery, wantsProportional, refetchQuote, slippage } = params
+  const { simulationQuery, wantsProportional, refetchQuote, slippage, onBatchSubmitError } = params
 
   const buildCallDataQuery = useAddLiquidityBuildCallDataQuery({
     ...params,
@@ -193,7 +194,10 @@ export function useAddLiquidityStep(params: AddLiquidityStepParams): Transaction
           <TransactionBatchButton
             chainId={chainId}
             currentStep={currentStep}
-            labels={labels}
+            labels={currentStep.labels}
+            onSubmitError={
+              onBatchSubmitError ? error => onBatchSubmitError(error, currentStep) : undefined
+            }
             onTransactionChange={setTransaction}
           />
         )
@@ -217,6 +221,7 @@ export function useAddLiquidityStep(params: AddLiquidityStepParams): Transaction
       recoveryAction,
       wantsProportional,
       renderProportionalStaleError,
+      onBatchSubmitError,
     ]
   )
 }
