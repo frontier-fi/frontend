@@ -77,12 +77,14 @@ type Params = {
   initPoolInput: InitPoolInputV3
   poolAddress: Address | undefined
   poolType: PoolType
+  onBatchSubmitError?: (error: Error, currentStep: TransactionStep) => void
 }
 
 export function useInitializePoolStep({
   initPoolInput,
   poolAddress,
   poolType,
+  onBatchSubmitError,
 }: Params): TransactionStep {
   const [transaction, setTransaction] = useState<ManagedResult | undefined>()
   const [isStepActivated, setIsStepActivated] = useState(false)
@@ -176,7 +178,10 @@ export function useInitializePoolStep({
           <TransactionBatchButton
             chainId={initPoolInput.chainId}
             currentStep={currentStep}
-            labels={labels}
+            labels={currentStep.labels}
+            onSubmitError={
+              onBatchSubmitError ? error => onBatchSubmitError(error, currentStep) : undefined
+            }
             onTransactionChange={setTransaction}
           />
         )
@@ -197,6 +202,7 @@ export function useInitializePoolStep({
       refetchIsPoolInitialized,
       setPermit2Signature,
       isPoolInitialized,
+      onBatchSubmitError,
     ]
   )
 }

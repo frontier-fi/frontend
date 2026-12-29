@@ -920,5 +920,68 @@ describe('error-logger', () => {
         severity: 'fatal',
       })
     })
+
+    it('fingerprints and downgrades recoverable EIP-5792 bundle-too-large (5740) errors to warn', async () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      process.env.ALLOWED_ORIGINS = ALLOWED_ORIGIN
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      const message =
+        'The call bundle is too large for the Wallet to process. Request Arguments: chain: undefined (id: 143) Details: Batch size cannot exceed 10. got: 12'
+
+      expect(getErrorFingerprint(message)).toBe('Eip5792BundleTooLarge')
+
+      expect(
+        getErrorFingerprint(
+          '',
+          undefined,
+          'The call bundle is too large for the Wallet to process.'
+        )
+      ).toBe('Eip5792BundleTooLarge')
+
+      reportClientError({
+        category: 'wagmi-mutation',
+        flow: 'add-liquidity',
+        errorName: 'TransactionExecutionError',
+        url: 'https://app.frontier.fi/pools/monad/v3/0x00794a0a3d2a24546e0d6bb49de2179b38218e72/add-liquidity',
+        message,
+        shortMessage: 'The call bundle is too large for the Wallet to process.',
+      })
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const sentBody = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)
+
+      expect(sentBody).toMatchObject({
+        severity: 'warn',
+        fingerprint: 'Eip5792BundleTooLarge',
+      })
+
+      const res = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'wagmi-mutation',
+            severity: 'fatal',
+            flow: 'add-liquidity',
+            errorName: 'TransactionExecutionError',
+            url: 'https://app.frontier.fi/pools/monad/v3/0x00794a0a3d2a24546e0d6bb49de2179b38218e72/add-liquidity',
+            message,
+            shortMessage: 'The call bundle is too large for the Wallet to process.',
+          },
+          { 'do-connecting-ip': '203.0.113.82' }
+        )
+      )
+
+      expect(res.status).toBe(204)
+      expect(errorSpy).not.toHaveBeenCalled()
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+
+      expect(JSON.parse(warnSpy.mock.calls[0]?.[0] as string)).toMatchObject({
+        level: 'warn',
+        severity: 'warn',
+      })
+    })
   })
 })

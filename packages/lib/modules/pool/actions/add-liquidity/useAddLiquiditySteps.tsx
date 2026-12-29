@@ -7,12 +7,15 @@ import { LiquidityActionHelpers } from '../LiquidityActionHelpers'
 import { AddLiquidityStepParams, useAddLiquidityStep } from './useAddLiquidityStep'
 import { useSignPermit2AddStep } from './useSignPermit2AddStep'
 import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
-import { TransactionStep } from '@repo/lib/modules/transactions/transaction-steps/lib'
+import { useEip5792MaxBatchCalls } from '@repo/lib/modules/transactions/transaction-steps/eip5792/useEip5792MaxBatchCalls'
+import {
+  useChunkedBatchSteps,
+  useEip5792BatchErrorHandler,
+} from '@repo/lib/modules/transactions/transaction-steps/eip5792/useChunkedBatchSteps'
 import { usePermit2ApprovalSteps } from '@repo/lib/modules/tokens/approvals/permit2/usePermit2ApprovalSteps'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import { getNetworkConfig } from '@repo/lib/config/app.config'
-import { hasSomePendingNestedTxInBatch } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.helpers'
 
 export type AddLiquidityStepsParams = AddLiquidityStepParams & {
   helpers: LiquidityActionHelpers
@@ -29,6 +32,8 @@ export function useAddLiquiditySteps({
 }: AddLiquidityStepsParams) {
   const { pool, chainId, chain } = usePool()
   const shouldBatchTransactions = useShouldBatchTransactions()
+  const [maxBatchCalls, setMaxBatchCalls] = useEip5792MaxBatchCalls()
+  const handleBatchSubmitError = useEip5792BatchErrorHandler(setMaxBatchCalls)
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
 
   const {
@@ -95,29 +100,38 @@ export function useAddLiquiditySteps({
     slippage,
     wantsProportional,
     refetchQuote,
+    onBatchSubmitError: handleBatchSubmitError,
   })
 
-  const steps = useMemo<TransactionStep[]>(
+  const shouldUsePermit2Signatures = isPermit2 && shouldUseSignatures && !!signPermit2Step
+  const shouldUsePermit2Transactions = isPermit2 && !shouldUseSignatures && !!permit2ApprovalSteps
+
+  const approvalSteps = useMemo(
     () =>
-      getApprovalAndAddSteps({
-        isPermit2,
-        shouldUseSignatures,
-        shouldBatchTransactions,
-        permit2ApprovalSteps,
-        tokenApprovalSteps,
-        signPermit2Step,
-        addLiquidityStep,
-      }),
-    [
-      isPermit2,
-      shouldUseSignatures,
-      shouldBatchTransactions,
-      permit2ApprovalSteps,
-      tokenApprovalSteps,
-      signPermit2Step,
-      addLiquidityStep,
-    ]
+      shouldUsePermit2Transactions
+        ? [...tokenApprovalSteps, ...permit2ApprovalSteps]
+        : tokenApprovalSteps,
+    [shouldUsePermit2Transactions, tokenApprovalSteps, permit2ApprovalSteps]
   )
+
+  const resetKey = useMemo(
+    () =>
+      `${pool.id}:${inputAmounts
+        .map(amount => `${amount.address.toLowerCase()}:${amount.rawAmount.toString()}`)
+        .join(',')}`,
+    [pool.id, inputAmounts]
+  )
+
+  const steps = useChunkedBatchSteps({
+    chainId,
+    approvalSteps,
+    actionStep: addLiquidityStep,
+    shouldBatchTransactions,
+    maxBatchCalls,
+    onBatchSubmitError: handleBatchSubmitError,
+    signStep: shouldUsePermit2Signatures ? signPermit2Step : undefined,
+    resetKey,
+  })
 
   return {
     isLoadingSteps:
@@ -127,54 +141,4 @@ export function useAddLiquiditySteps({
       isLoadingContractWallet,
     steps,
   }
-}
-
-export function getApprovalAndAddSteps({
-  isPermit2,
-  shouldUseSignatures,
-  shouldBatchTransactions,
-  permit2ApprovalSteps,
-  tokenApprovalSteps,
-  signPermit2Step,
-  addLiquidityStep,
-}: {
-  isPermit2: boolean
-  shouldUseSignatures: boolean
-  shouldBatchTransactions: boolean
-  permit2ApprovalSteps: TransactionStep[]
-  tokenApprovalSteps: TransactionStep[]
-  signPermit2Step?: TransactionStep
-  addLiquidityStep: TransactionStep
-}) {
-  const shouldUsePermit2Signatures = isPermit2 && shouldUseSignatures && !!signPermit2Step
-  const shouldUsePermit2Transactions = isPermit2 && !shouldUseSignatures && !!permit2ApprovalSteps
-
-  addLiquidityStep.nestedSteps = shouldUsePermit2Transactions
-    ? /*
-       Signatures are disabled so we need:
-       - Approve Permit2 as spender in tokenApprovalSteps
-       - Explicit Permit2 token approvals in permit2ApprovalSteps (as permit2 signatures are disabled)
-      */
-      [...tokenApprovalSteps, ...permit2ApprovalSteps]
-    : tokenApprovalSteps
-
-  const shouldDisplayBatchTransactions =
-    shouldBatchTransactions && hasSomePendingNestedTxInBatch(addLiquidityStep)
-
-  if (shouldUsePermit2Signatures) {
-    return shouldDisplayBatchTransactions
-      ? [signPermit2Step, addLiquidityStep] // Hide token approvals when batching
-      : [...tokenApprovalSteps, signPermit2Step, addLiquidityStep]
-  }
-
-  if (shouldUsePermit2Transactions) {
-    return shouldDisplayBatchTransactions
-      ? [addLiquidityStep] // Hide all approvals when batching
-      : [...tokenApprovalSteps, ...permit2ApprovalSteps, addLiquidityStep]
-  }
-
-  // Standard permit token approvals (for v1 and v2 pools)
-  return shouldDisplayBatchTransactions
-    ? [addLiquidityStep] // Hide token approvals when batching
-    : [...tokenApprovalSteps, addLiquidityStep]
 }

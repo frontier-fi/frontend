@@ -3,18 +3,42 @@ import { useBreakpoints } from '../../hooks/useBreakpoints'
 import { BalAlert } from './BalAlert'
 import { BalAlertContent } from './BalAlertContent'
 import { StepType, TransactionStep } from '@repo/lib/modules/transactions/transaction-steps/lib'
-import { useStepWithTxBatch } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
+import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
+import {
+  buildTxBatch,
+  hasSomePendingNestedTxInBatch,
+} from '@repo/lib/modules/transactions/transaction-steps/tx-batch.helpers'
 
 type Props = AlertProps & { steps: TransactionStep[] }
 
+const SIGNATURE_STEP_TYPES: StepType[] = ['signPermit', 'signPermit2', 'signature']
+
 export function TxBatchAlert({ steps, ...alertProps }: Props) {
   const { isMobile } = useBreakpoints()
-  const lastStep = steps[steps.length - 1]!
-  const { isStepWithTxBatch } = useStepWithTxBatch(lastStep)
+  const shouldBatchTx = useShouldBatchTransactions()
 
-  if (isStepWithTxBatch && !isMobile) {
+  if (!steps.length || isMobile) return null
+
+  const lastStep = steps[steps.length - 1]!
+
+  const hasAnyBatch =
+    shouldBatchTx &&
+    steps.some(
+      step =>
+        step.isBatchEnd && hasSomePendingNestedTxInBatch(step) && buildTxBatch(step).length > 1
+    )
+
+  const txStepCount = steps.filter(
+    step => !step.details?.gasless && !SIGNATURE_STEP_TYPES.includes(step.stepType)
+  ).length
+
+  if (hasAnyBatch) {
     return (
-      <BalAlert content={<Content stepType={lastStep.stepType} />} status="info" {...alertProps} />
+      <BalAlert
+        content={<Content batchCount={txStepCount} stepType={lastStep.stepType} />}
+        status="info"
+        {...alertProps}
+      />
     )
   }
 
@@ -22,6 +46,7 @@ export function TxBatchAlert({ steps, ...alertProps }: Props) {
 }
 
 type ContentProps = {
+  batchCount: number
   stepType: StepType
 }
 
@@ -29,29 +54,37 @@ type ContentProps = {
 // ERC-20 token allowances, so the copy must not mention "token approvals"
 const NON_TOKEN_APPROVAL_STEP_TYPES: StepType[] = ['claim', 'claimAndUnstake']
 
-function Content({ stepType }: ContentProps) {
+function Content({ batchCount, stepType }: ContentProps) {
   const operationName =
     stepType === 'addLiquidity'
       ? 'add liquidity'
       : stepType === 'removeLiquidity'
         ? 'remove liquidity'
-        : stepType === 'stakingDeposit'
-          ? 'stake'
-          : stepType === 'claimAndUnstake'
-            ? 'claim and unstake'
-            : stepType === 'claim'
-              ? 'claim'
-              : 'swap'
+        : stepType === 'initializePool'
+          ? 'seed pool liquidity'
+          : stepType === 'stakingDeposit'
+            ? 'stake'
+            : stepType === 'claimAndUnstake'
+              ? 'claim and unstake'
+              : stepType === 'claim'
+                ? 'claim'
+                : 'swap'
 
   const approvalsPhrase = NON_TOKEN_APPROVAL_STEP_TYPES.includes(stepType)
     ? 'the required approvals'
     : 'token approvals'
 
-  const description = `For a better experience, ${approvalsPhrase} and the ${operationName} operation will be bundled into a single transaction.`
+  const description =
+    batchCount > 1
+      ? `Your wallet limits calls per bundle, so ${approvalsPhrase} and the ${operationName} operation will execute across ${batchCount} transactions.`
+      : `For a better experience, ${approvalsPhrase} and the ${operationName} operation will be bundled into a single transaction.`
 
-  const title = NON_TOKEN_APPROVAL_STEP_TYPES.includes(stepType)
-    ? 'Transaction bundling'
-    : 'Token approval bundling'
+  const title =
+    batchCount > 1
+      ? 'Batched transactions'
+      : NON_TOKEN_APPROVAL_STEP_TYPES.includes(stepType)
+        ? 'Transaction bundling'
+        : 'Token approval bundling'
 
   return (
     <HStack flexWrap={{ base: 'wrap', md: 'nowrap' }}>
