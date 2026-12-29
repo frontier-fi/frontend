@@ -10,6 +10,7 @@ import { getPriceImpactLevel } from '@repo/lib/modules/price-impact/price-impact
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { fNum } from '@repo/lib/shared/utils/numbers'
+import { arrayToSentence } from '@repo/lib/shared/utils/strings'
 import { Address, erc20Abi, formatUnits, Log, parseEventLogs } from 'viem'
 import { ZapLeg, ZapLegInput } from './zap.types'
 
@@ -427,7 +428,7 @@ export function getTargetPoolRouteMessage(
 
   const swapSymbols = quote.legs.filter(leg => !leg.isDirect).map(leg => leg.symbol)
 
-  return `This zap would fail because its swap routes through the pool you're depositing into, which changes the pool's token ratio before your deposit. Swap to ${swapSymbols.join(' and ')} first, then add liquidity.`
+  return `This zap would fail because its swap routes through the pool you're depositing into, which changes the pool's token ratio before your deposit. Swap to ${arrayToSentence(swapSymbols)} first, then add liquidity.`
 }
 
 function getPriceImpactAcceptanceTier(level: PriceImpactLevel): number {

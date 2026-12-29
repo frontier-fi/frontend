@@ -451,6 +451,15 @@ describe('target pool routing', () => {
     expect(message).toContain('Swap to GHO first, then add liquidity.')
   })
 
+  it.each([
+    { symbols: ['A', 'B'], expected: 'Swap to A and B first' },
+    { symbols: ['A', 'B', 'C'], expected: 'Swap to A, B, and C first' },
+  ])('lists $symbols.length tokens as a sentence', ({ symbols, expected }) => {
+    const swapLegs = symbols.map(symbol => ({ symbol, isDirect: false }))
+    const message = getTargetPoolRouteMessage({ legs: swapLegs, targetPoolShift: 0.1 }, '0.5')
+    expect(message).toContain(expected)
+  })
+
   it('sums split paths through the pool and ignores other pools', () => {
     const routes = [[[hop('10')], [hop('5'), hop('100', other)]], undefined]
     expect(calcTargetPoolShift(routes, legs, pool)).toBeCloseTo(15 / 525.8, 6)
