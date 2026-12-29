@@ -77,6 +77,7 @@ const mockZapState = {
   bptOutUsd: 989.9 as number | undefined,
   bptOutValueDelta: -0.0101 as number | undefined,
   isLoadingTokenPrices: false,
+  targetPoolRouteMessage: undefined as string | undefined,
 }
 
 vi.mock('@repo/lib/modules/pool/PoolProvider', () => ({
@@ -284,6 +285,7 @@ vi.mock('./useZap', () => ({
             swapRouter: KYBER_META_AGGREGATION_ROUTER_V2,
             isNativeIn: false,
             usesNativeDirectDeposit: false,
+            targetPoolShift: 0,
             legs: [
               {
                 tokenAddress: usdc,
@@ -319,6 +321,7 @@ vi.mock('./useZap', () => ({
       bptOutUsd: hasQuote ? mockZapState.bptOutUsd : undefined,
       bptOutValueDelta: hasQuote ? mockZapState.bptOutValueDelta : undefined,
       swapPriceImpact: hasQuote ? mockZapState.swapPriceImpact : undefined,
+      targetPoolRouteMessage: hasQuote ? mockZapState.targetPoolRouteMessage : undefined,
       isSwapConfirmedBeforeAdd: false,
       isZapComplete: false,
     }
@@ -356,6 +359,7 @@ describe('ZapFormTab price impact gating', () => {
     mockZapState.bptOutUsd = 989.9
     mockZapState.bptOutValueDelta = -0.0101
     mockZapState.isLoadingTokenPrices = false
+    mockZapState.targetPoolRouteMessage = undefined
     lastBalanceExtTokens = []
     lastTokenInputApiToken = undefined
     lastTokenSelectModalProps = null
@@ -374,6 +378,19 @@ describe('ZapFormTab price impact gating', () => {
 
     fireEvent.click(screen.getByLabelText('Accept pool risks'))
     expect(screen.getByRole('button', { name: 'Next' })).not.toBeDisabled()
+  })
+
+  it('explains and blocks a zap whose swap would break its own deposit', async () => {
+    mockZapState.targetPoolRouteMessage = 'Swap to WETH first, then add liquidity.'
+    renderZapTab()
+    selectUsdcAndEnterAmount('1000')
+
+    await waitFor(() => {
+      expect(screen.getByText('Swap to WETH first, then add liquidity.')).toBeInTheDocument()
+    })
+
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+    expect(screen.queryByLabelText('Accept pool risks')).not.toBeInTheDocument()
   })
 
   it('gates Next on high price impact (5% - 10%) until explicitly accepted', async () => {

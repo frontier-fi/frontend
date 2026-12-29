@@ -171,6 +171,7 @@ function ZapFormTabContent({
     bptOutUsd,
     bptOutValueDelta,
     swapPriceImpact,
+    targetPoolRouteMessage,
     isSwapConfirmedBeforeAdd,
   } = zap
 
@@ -230,6 +231,7 @@ function ZapFormTabContent({
     [isLoadingTokenPrices, 'Loading token prices...'],
     [quoteQuery.isLoading || isQuoting, 'Fetching zap quote...'],
     [quoteQuery.isError || !quote, 'Error fetching zap quote'],
+    [!!targetPoolRouteMessage, 'This zap would fail. See the message above'],
     [addSimulationQuery.isLoading, 'Simulating pool deposit...'],
     [addSimulationQuery.isError || !addSimulationQuery.data, 'Error simulating pool deposit'],
     [isPriceImpactSyncing, 'Calculating price impact...'],
@@ -463,6 +465,10 @@ function ZapFormTabContent({
           action="zap"
           isDisabled={!hasInput || !quote || isQuoting || isLoadingTokenPrices}
         />
+      )}
+
+      {hasInput && !quoteQuery.isError && targetPoolRouteMessage && (
+        <BalAlert content={targetPoolRouteMessage} status="error" />
       )}
 
       {hasInput && addSimulationQuery.isError && (

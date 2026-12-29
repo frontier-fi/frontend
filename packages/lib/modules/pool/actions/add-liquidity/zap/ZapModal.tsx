@@ -113,6 +113,7 @@ export function ZapModal({
     bptOutValueDelta,
     amountInUsd,
     swapPriceImpact,
+    targetPoolRouteMessage,
     swapTxHashes,
     addLiquidityTxHash,
   } = zap
@@ -221,6 +222,10 @@ export function ZapModal({
                 content={quoteQuery.error?.message || 'Failed to build zap transaction'}
                 status="error"
               />
+            )}
+
+            {!isSuccess && targetPoolRouteMessage && (
+              <BalAlert content={targetPoolRouteMessage} status="error" />
             )}
 
             {isPriceImpactEscalated && (
@@ -398,7 +403,9 @@ export function ZapModal({
           </AnimateHeightChange>
         </ModalBody>
 
-        {isPreparingExecuteCalldata || isPriceImpactEscalated ? (
+        {isPreparingExecuteCalldata ||
+        isPriceImpactEscalated ||
+        (!isSuccess && targetPoolRouteMessage) ? (
           <Box pb="md" px="md" w="full">
             <DisabledTransactionButton />
           </Box>

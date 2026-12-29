@@ -28,6 +28,7 @@ import {
   calcZapFallbackAmountInUsd,
   calcZapSwapPriceImpact,
   extractProportionalBalances,
+  getTargetPoolRouteMessage,
 } from './zap.helpers'
 import { fetchKyberZapQuote } from './zap.quote'
 import { ZapLegInput, ZapQuote } from './zap.types'
@@ -145,6 +146,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
     queryFn: ({ signal }) =>
       fetchKyberZapQuote({
         chain,
+        poolAddress: pool.address as Address,
         tokenIn: {
           address: tokenIn!.address as Address,
           symbol: tokenIn!.symbol,
@@ -286,6 +288,11 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
     [quote, amountInUsd, priceFor, chain]
   )
 
+  // Once a batch is in flight the quote is locked, and a deposit sent after confirmed swaps is
+  // re-priced against the post-swap pool, so the warning only applies before submitting.
+  const targetPoolRouteMessage =
+    quote && !stepsResult.isQuoteLocked ? getTargetPoolRouteMessage(quote, slippage) : undefined
+
   return {
     pool,
     chain,
@@ -301,6 +308,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
     bptOutUsd,
     bptOutValueDelta,
     swapPriceImpact,
+    targetPoolRouteMessage,
     isAutoRefreshActive,
     lastQuotedAt,
     ...stepsResult,
