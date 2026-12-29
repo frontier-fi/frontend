@@ -38,6 +38,7 @@ function collectErrorNodes(error: unknown): ErrorLike[] {
 
       if (typeof current.walk === 'function') {
         const walked = current.walk()
+
         if (walked && typeof walked === 'object' && !seen.has(walked)) {
           seen.add(walked)
           nodes.push(walked as ErrorLike)
@@ -57,7 +58,13 @@ export function isMetaMaskConnector(connector?: ConnectorLike): boolean {
   if (!connector) return false
 
   const id = connector.id?.toLowerCase() ?? ''
-  if (id === 'io.metamask' || id.startsWith('io.metamask.') || id === 'metamask' || id === 'metamasksdk') {
+
+  if (
+    id === 'io.metamask' ||
+    id.startsWith('io.metamask.') ||
+    id === 'metamask' ||
+    id === 'metamasksdk'
+  ) {
     return true
   }
 
@@ -104,6 +111,7 @@ export function parseMaxBatchCallsFromError(error: unknown): number | undefined 
 // Next batch size to attempt after a bundle of failedBatchSize calls was refused as too large
 export function getReducedMaxBatchCalls(failedBatchSize: number, error?: unknown): number {
   const reported = parseMaxBatchCallsFromError(error)
+
   if (reported !== undefined && reported >= 1 && reported < failedBatchSize) {
     return reported
   }

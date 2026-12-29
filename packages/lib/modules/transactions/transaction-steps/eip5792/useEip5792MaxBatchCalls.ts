@@ -30,17 +30,14 @@ export function useEip5792MaxBatchCalls() {
   })
 
   const defaultMax = getDefaultMaxBatchCalls(connector, isSafeApp)
+
   const hasValidUpdatedAt =
     typeof stored?.updatedAt === 'number' && Number.isFinite(stored.updatedAt)
 
-  const isExpired = hasValidUpdatedAt
-    ? mountedAt - stored.updatedAt > MAX_BATCH_CALLS_TTL_MS
-    : true
+  const isExpired = hasValidUpdatedAt ? mountedAt - stored.updatedAt > MAX_BATCH_CALLS_TTL_MS : true
 
   const hasValidMaxCalls =
-    typeof stored?.maxCalls === 'number' &&
-    Number.isFinite(stored.maxCalls) &&
-    stored.maxCalls > 0
+    typeof stored?.maxCalls === 'number' && Number.isFinite(stored.maxCalls) && stored.maxCalls > 0
 
   const storedMax = !isExpired && hasValidMaxCalls ? stored.maxCalls : undefined
 

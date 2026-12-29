@@ -75,6 +75,7 @@ describe('useEip5792MaxBatchCalls', () => {
     mockState.connector = { id: 'io.rabby', name: 'Rabby' }
 
     const { result, rerender } = renderHook(() => useEip5792MaxBatchCalls())
+
     act(() => {
       result.current[1](5)
     })
@@ -127,18 +128,12 @@ describe('useEip5792MaxBatchCalls', () => {
     const { result: missingUpdatedAt } = renderHook(() => useEip5792MaxBatchCalls())
     expect(missingUpdatedAt.current[0]).toBeUndefined()
 
-    window.localStorage.setItem(
-      storedKey,
-      JSON.stringify({ maxCalls: '3', updatedAt: Date.now() })
-    )
+    window.localStorage.setItem(storedKey, JSON.stringify({ maxCalls: '3', updatedAt: Date.now() }))
 
     const { result: stringMaxCalls } = renderHook(() => useEip5792MaxBatchCalls())
     expect(stringMaxCalls.current[0]).toBeUndefined()
 
-    window.localStorage.setItem(
-      storedKey,
-      JSON.stringify({ maxCalls: -2, updatedAt: Date.now() })
-    )
+    window.localStorage.setItem(storedKey, JSON.stringify({ maxCalls: -2, updatedAt: Date.now() }))
 
     const { result: negativeMaxCalls } = renderHook(() => useEip5792MaxBatchCalls())
     expect(negativeMaxCalls.current[0]).toBeUndefined()

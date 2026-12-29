@@ -65,9 +65,7 @@ describe('TxBatchAlert', () => {
 
     expect(screen.getByText('Token approval bundling')).toBeInTheDocument()
 
-    expect(
-      screen.getByText(/bundled into a single transaction/i)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/bundled into a single transaction/i)).toBeInTheDocument()
   })
 
   it('renders multi-batch copy counting actual transaction steps', () => {
@@ -102,7 +100,9 @@ describe('TxBatchAlert', () => {
       makeBatchStep('init', 'initializePool', [makeApproval('a2')]),
     ])
 
-    expect(screen.getByText(/seed pool liquidity operation will execute across 2 transactions/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/seed pool liquidity operation will execute across 2 transactions/i)
+    ).toBeInTheDocument()
   })
 
   it('hides alert on mobile or when batching is disabled', () => {
@@ -112,6 +112,7 @@ describe('TxBatchAlert', () => {
 
     mockState.isMobile = false
     mockState.shouldBatchTransactions = false
+
     rerender(
       <ChakraProvider>
         <TxBatchAlert steps={[makeBatchStep('add', 'addLiquidity', [makeApproval('a1')])]} />

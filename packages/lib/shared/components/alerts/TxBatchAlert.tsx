@@ -24,7 +24,8 @@ export function TxBatchAlert({ steps, ...alertProps }: Props) {
   const hasAnyBatch =
     shouldBatchTx &&
     steps.some(
-      step => step.isBatchEnd && hasSomePendingNestedTxInBatch(step) && buildTxBatch(step).length > 1
+      step =>
+        step.isBatchEnd && hasSomePendingNestedTxInBatch(step) && buildTxBatch(step).length > 1
     )
 
   const txStepCount = steps.filter(

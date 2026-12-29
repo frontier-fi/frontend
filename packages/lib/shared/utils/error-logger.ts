@@ -519,8 +519,10 @@ export function reportClientError(payload: ClientErrorPayload): void {
     const url = payload.url ?? window.location.href
     const message = payload.message ?? ''
     const flow = payload.flow ?? getCriticalFlow(url)
+
     const fingerprint =
-      payload.fingerprint ?? getErrorFingerprint(message, payload.decodedRevert, payload.shortMessage)
+      payload.fingerprint ??
+      getErrorFingerprint(message, payload.decodedRevert, payload.shortMessage)
 
     const isExpectedEstimateGas = isExpectedEstimateGasError({
       errorName: payload.errorName,

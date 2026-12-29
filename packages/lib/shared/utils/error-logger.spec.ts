@@ -933,6 +933,7 @@ describe('error-logger', () => {
         'The call bundle is too large for the Wallet to process. Request Arguments: chain: undefined (id: 143) Details: Batch size cannot exceed 10. got: 12'
 
       expect(getErrorFingerprint(message)).toBe('Eip5792BundleTooLarge')
+
       expect(
         getErrorFingerprint(
           '',

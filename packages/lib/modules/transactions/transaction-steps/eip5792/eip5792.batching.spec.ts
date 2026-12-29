@@ -100,13 +100,11 @@ describe('parseMaxBatchCallsFromError', () => {
 
 describe('getReducedMaxBatchCalls', () => {
   it('prefers the wallet-reported limit when lower than failedBatchSize', () => {
-    expect(
-      getReducedMaxBatchCalls(12, { details: 'Batch size cannot exceed 10. got: 12' })
-    ).toBe(10)
+    expect(getReducedMaxBatchCalls(12, { details: 'Batch size cannot exceed 10. got: 12' })).toBe(
+      10
+    )
 
-    expect(
-      getReducedMaxBatchCalls(12, { details: 'Batch size cannot exceed 8. got: 12' })
-    ).toBe(8)
+    expect(getReducedMaxBatchCalls(12, { details: 'Batch size cannot exceed 8. got: 12' })).toBe(8)
   })
 
   it('drops large bundles to fallback size, then halves down to 1', () => {

@@ -12,7 +12,6 @@ import {
   useChunkedBatchSteps,
   useEip5792BatchErrorHandler,
 } from '@repo/lib/modules/transactions/transaction-steps/eip5792/useChunkedBatchSteps'
-import { TransactionStep } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import { usePermit2ApprovalSteps } from '@repo/lib/modules/tokens/approvals/permit2/usePermit2ApprovalSteps'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'

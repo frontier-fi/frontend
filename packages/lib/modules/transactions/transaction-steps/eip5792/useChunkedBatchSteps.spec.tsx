@@ -13,7 +13,8 @@ const { toastMock, accountState, lastBatchButtonPropsByStep } = vi.hoisted(() =>
   toastMock: vi.fn(),
   accountState: {
     userAddress: '0xcA1452451d642d7FAd097896337218B7E5f4A711' as Address,
-    connector: { id: 'io.metamask', name: 'MetaMask' } as { id?: string; name?: string } | undefined,
+    connector: { id: 'io.metamask', name: 'MetaMask' } as
+      { id?: string; name?: string } | undefined,
   },
   lastBatchButtonPropsByStep: new Map<
     string,
@@ -103,7 +104,11 @@ function makeConfirmedTx(hash = '0xabc'): ManagedResult {
   } as unknown as ManagedResult
 }
 
-function mockBatchBuilder(members: TransactionStep[], index: number, total: number): TransactionStep {
+function mockBatchBuilder(
+  members: TransactionStep[],
+  index: number,
+  total: number
+): TransactionStep {
   const memberIds = members.map(m => m.id)
 
   return {
@@ -124,6 +129,7 @@ function mockBatchBuilder(members: TransactionStep[], index: number, total: numb
 
 function getOnTransactionChange(step: TransactionStep) {
   const element = step.renderBatchAction?.(step)
+
   if (!isValidElement(element)) {
     throw new Error(`Expected batch button element for step ${step.id}`)
   }
@@ -203,6 +209,7 @@ describe('buildChunkedApprovalAndActionSteps', () => {
     })
 
     expect(pendingChunks).toHaveLength(1)
+
     expect(steps.map(s => s.id)).toEqual([
       'approval-batch-approval-0-10',
       'sign-permit2',
@@ -248,7 +255,13 @@ describe('buildChunkedApprovalAndActionSteps', () => {
       buildApprovalBatchStep: mockBatchBuilder,
     })
 
-    expect(steps.map(s => s.id)).toEqual(['approval-0', 'approval-1', 'approval-2', 'add-liquidity'])
+    expect(steps.map(s => s.id)).toEqual([
+      'approval-0',
+      'approval-1',
+      'approval-2',
+      'add-liquidity',
+    ])
+
     expect(steps[3]!.nestedSteps).toEqual([])
   })
 })
@@ -263,6 +276,7 @@ describe('useChunkedBatchSteps', () => {
 
   it('latches confirmed batch, runs member onSuccess callbacks, and forwards currentStep.labels', async () => {
     const onSuccessFns = Array.from({ length: 11 }, () => vi.fn())
+
     const approvals = Array.from({ length: 11 }, (_, i) =>
       makeApprovalStep(i, { onSuccess: onSuccessFns[i] })
     )
@@ -347,6 +361,7 @@ describe('useChunkedBatchSteps', () => {
 
     // Confirm on Account B, then change resetKey (amount edited) -> must reset
     const acctBProps = getOnTransactionChange(result.current[0]!)
+
     await act(async () => {
       acctBProps.onTransactionChange(makeConfirmedTx('0xacctB'))
     })
@@ -453,6 +468,7 @@ describe('useEip5792BatchErrorHandler', () => {
     })
 
     expect(setMaxBatchCalls).toHaveBeenCalledWith(10)
+
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({
         description:
@@ -473,6 +489,7 @@ describe('useEip5792BatchErrorHandler', () => {
     })
 
     expect(setMaxBatchCalls).toHaveBeenCalledWith(1)
+
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({
         description:
