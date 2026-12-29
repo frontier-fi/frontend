@@ -141,6 +141,7 @@ function buildExecuteQuote(mode: 'preview' | 'execute' = 'execute'): ZapQuote {
     swapRouter: kyberRouter,
     isNativeIn: false,
     usesNativeDirectDeposit: false,
+    targetPoolShift: 0,
     legs: [
       {
         tokenAddress: usdc,

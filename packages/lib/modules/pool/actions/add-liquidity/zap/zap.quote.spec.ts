@@ -9,6 +9,7 @@ import { fetchKyberZapQuote } from './zap.quote'
 
 const routerV2 = DEFAULT_KYBER_ALLOWED_ROUTERS[0]!
 const routerV3 = DEFAULT_KYBER_ALLOWED_ROUTERS[1]!
+const pool = '0x7777777777777777777777777777777777777777' as Address
 const user = '0x1111111111111111111111111111111111111111' as Address
 const attacker = '0x9999999999999999999999999999999999999999' as Address
 const executor = '0x2222222222222222222222222222222222222222' as Address
@@ -104,6 +105,7 @@ describe('fetchKyberZapQuote', () => {
     ]
 
     const preview = await fetchKyberZapQuote({
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: { address: usdc, symbol: 'USDC', decimals: 6, usdPrice: 1 },
       amountInRaw: parseUnits('1000', 6),
@@ -125,6 +127,7 @@ describe('fetchKyberZapQuote', () => {
     expect(fetchRouteSpy).toHaveBeenCalledWith(expect.objectContaining({ origin: user }))
 
     const executed = await fetchKyberZapQuote({
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: { address: usdc, symbol: 'USDC', decimals: 6, usdPrice: 1 },
       amountInRaw: parseUnits('1000', 6),
@@ -192,6 +195,7 @@ describe('fetchKyberZapQuote', () => {
       })
 
     const quote = await fetchKyberZapQuote({
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: { address: nativeEth, symbol: 'ETH', decimals: 18, usdPrice: 2000 },
       amountInRaw: parseUnits('1', 18),
@@ -236,6 +240,7 @@ describe('fetchKyberZapQuote', () => {
     ]
 
     const preview = await fetchKyberZapQuote({
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: { address: usdc, symbol: 'USDC', decimals: 6, usdPrice: 1 },
       amountInRaw: parseUnits('1000', 6),
@@ -265,6 +270,7 @@ describe('fetchKyberZapQuote', () => {
     }))
 
     const baseParams = {
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: { address: nativeEth, symbol: 'ETH', decimals: 18, usdPrice: 2000 },
       amountInRaw: parseUnits('1', 18),
@@ -357,6 +363,7 @@ describe('fetchKyberZapQuote', () => {
     ]
 
     const quote = await fetchKyberZapQuote({
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: { address: nativeEth, symbol: 'ETH', decimals: 18, usdPrice: 2000 },
       amountInRaw: parseUnits('1', 18),
@@ -393,6 +400,7 @@ describe('fetchKyberZapQuote', () => {
     })
 
     await fetchKyberZapQuote({
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: { address: usdc, symbol: 'USDC', decimals: 6, usdPrice: 0 },
       amountInRaw: parseUnits('1000', 6),
@@ -417,6 +425,7 @@ describe('fetchKyberZapQuote', () => {
 
     await expect(
       fetchKyberZapQuote({
+        poolAddress: pool,
         chain: GqlChainValues.Mainnet,
         tokenIn: { address: usdc, symbol: 'USDC', decimals: 6, usdPrice: 1 },
         amountInRaw: parseUnits('100', 6),
@@ -456,6 +465,7 @@ describe('fetchKyberZapQuote', () => {
 
     await expect(
       fetchKyberZapQuote({
+        poolAddress: pool,
         chain: GqlChainValues.Mainnet,
         tokenIn: { address: nativeEth, symbol: 'ETH', decimals: 18, usdPrice: 2000 },
         amountInRaw: parseUnits('1', 18),
@@ -490,6 +500,7 @@ describe('fetchKyberZapQuote', () => {
     }))
 
     const quote = await fetchKyberZapQuote({
+      poolAddress: pool,
       chain: GqlChainValues.Mainnet,
       tokenIn: {
         address: '0x3333333333333333333333333333333333333333',
@@ -511,4 +522,67 @@ describe('fetchKyberZapQuote', () => {
     expect(quote.legs[0]!.amountInUsd).toBe(498.5)
     expect(quote.legs[1]!.amountInUsd).toBeUndefined()
   })
+
+  it.each([
+    { routePool: pool, expected: 0.25 },
+    { routePool: attacker, expected: 0 },
+  ])(
+    'reports the target pool shift for a route through $routePool',
+    async ({ routePool, expected }) => {
+      vi.spyOn(kyberApi, 'fetchKyberRoute').mockImplementation(async ({ amountIn, tokenOut }) => {
+        const amountOut = ((amountIn * 10n ** 12n) / 2000n).toString()
+
+        return {
+          routerAddress: routerV2,
+          routeSummary: {
+            tokenIn: usdc,
+            amountIn: amountIn.toString(),
+            tokenOut,
+            amountOut,
+            route: [
+              [
+                {
+                  pool: routePool,
+                  tokenIn: usdc,
+                  tokenOut,
+                  swapAmount: amountIn.toString(),
+                  amountOut,
+                },
+              ],
+            ],
+          },
+        }
+      })
+
+      const quote = await fetchKyberZapQuote({
+        poolAddress: pool,
+        chain: GqlChainValues.Mainnet,
+        tokenIn: { address: usdc, symbol: 'USDC', decimals: 6, usdPrice: 1 },
+        amountInRaw: parseUnits('1000', 6),
+        legs: [
+          {
+            tokenAddress: usdc,
+            symbol: 'USDC',
+            decimals: 6,
+            proportionalAmount: 2000,
+            usdPrice: 1,
+          },
+          {
+            tokenAddress: weth,
+            symbol: 'WETH',
+            decimals: 18,
+            proportionalAmount: 1,
+            usdPrice: 2000,
+          },
+        ],
+        slippagePercent: '0.5',
+        supportsNativeAdd: true,
+        mode: 'preview',
+        deadline: 9999999999n,
+      })
+
+      // 500 USDC swapped into a pool holding 2000 USDC
+      expect(quote.targetPoolShift).toBeCloseTo(expected, 6)
+    }
+  )
 })

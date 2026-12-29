@@ -10,8 +10,9 @@ import { getPriceImpactLevel } from '@repo/lib/modules/price-impact/price-impact
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { fNum } from '@repo/lib/shared/utils/numbers'
+import { arrayToSentence } from '@repo/lib/shared/utils/strings'
 import { Address, erc20Abi, formatUnits, Log, parseEventLogs } from 'viem'
-import { ZapLeg } from './zap.types'
+import { ZapLeg, ZapLegInput } from './zap.types'
 
 const WEIGHT_SCALE = 10n ** 18n
 const LEG_RATIO_BUCKET_LOG_BASE = Math.log(1.001) // ~0.1% (10 bps) relative ratio buckets
@@ -353,6 +354,81 @@ export function getZapBptValueDeltaColor(delta: number): string {
 export function getZapPriceImpactLevel(swapPriceImpact: number | undefined): PriceImpactLevel {
   if (swapPriceImpact === undefined || Number.isNaN(swapPriceImpact)) return 'unknown'
   return getPriceImpactLevel(swapPriceImpact)
+}
+
+type RouteHop = {
+  pool: string
+  tokenIn: string
+  tokenOut: string
+  swapAmount: string
+  amountOut: string
+}
+
+function isRouteHop(hop: unknown): hop is RouteHop {
+  if (!hop || typeof hop !== 'object') return false
+  const { pool, tokenIn, tokenOut, swapAmount, amountOut } = hop as Record<string, unknown>
+
+  return (
+    [pool, tokenIn, tokenOut].every(value => typeof value === 'string') &&
+    [swapAmount, amountOut].every(value => typeof value === 'string' && /^\d+$/.test(value))
+  )
+}
+
+/**
+ * Largest relative increase that the zap's own swaps cause in any balance of the target pool.
+ *
+ * KyberSwap can route a swap through the very pool being zapped into. The proportional deposit is
+ * priced against the pool balances before that swap, so afterwards it needs `1 + shift` times the
+ * quoted amount of the token that was sold into the pool.
+ *
+ * `routes` are KyberSwap `routeSummary.route` values (paths of hops). They are third-party data, so
+ * unrecognized shapes are ignored. Hops in tokens other than the leg tokens are ignored too.
+ */
+export function calcTargetPoolShift(
+  routes: unknown[],
+  legs: Pick<ZapLegInput, 'tokenAddress' | 'decimals' | 'proportionalAmount'>[],
+  poolAddress: Address
+): number {
+  const hops = routes
+    .flat(2)
+    .filter(isRouteHop)
+    .filter(hop => isSameAddress(hop.pool as Address, poolAddress))
+
+  const shifts = legs.map(leg => {
+    if (!(leg.proportionalAmount > 0)) return 0
+
+    const netInflowRaw = hops.reduce((acc, hop) => {
+      if (isSameAddress(hop.tokenIn as Address, leg.tokenAddress)) {
+        return acc + BigInt(hop.swapAmount)
+      }
+
+      if (isSameAddress(hop.tokenOut as Address, leg.tokenAddress)) {
+        return acc - BigInt(hop.amountOut)
+      }
+
+      return acc
+    }, 0n)
+
+    return Number(formatUnits(netInflowRaw, leg.decimals)) / leg.proportionalAmount
+  })
+
+  return Math.max(0, ...shifts)
+}
+
+/**
+ * Explains why a zap would revert when its swaps move the target pool's ratio further than the
+ * deposit's slippage allowance. Returns undefined when the deposit still fits, so zaps that only
+ * touch the pool lightly are not blocked.
+ */
+export function getTargetPoolRouteMessage(
+  quote: { legs: Pick<ZapLeg, 'symbol' | 'isDirect'>[]; targetPoolShift: number },
+  slippagePercent: string | number
+): string | undefined {
+  if (quote.targetPoolShift <= Number(slippagePercent) / 100) return undefined
+
+  const swapSymbols = quote.legs.filter(leg => !leg.isDirect).map(leg => leg.symbol)
+
+  return `This zap would fail because its swap routes through the pool you're depositing into, which changes the pool's token ratio before your deposit. Swap to ${arrayToSentence(swapSymbols)} first, then add liquidity.`
 }
 
 function getPriceImpactAcceptanceTier(level: PriceImpactLevel): number {

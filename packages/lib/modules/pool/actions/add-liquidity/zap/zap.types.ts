@@ -19,7 +19,7 @@ export type ZapLegInput = {
   tokenAddress: Address
   symbol: string
   decimals: number
-  // Relative proportional balance of this token in the pool (human units, any scale)
+  // This token's balance in the pool (human units)
   proportionalAmount: number
   usdPrice: number
 }
@@ -65,4 +65,7 @@ export type ZapQuote = {
   isNativeIn: boolean
   // True when a direct wrapped-native leg is deposited as native ETH via wethIsEth
   usesNativeDirectDeposit: boolean
+  // Largest relative increase the swaps cause in any of the target pool's token balances
+  // (e.g. 0.02 = 2%). 0 when no swap routes through the pool being deposited into.
+  targetPoolShift: number
 }

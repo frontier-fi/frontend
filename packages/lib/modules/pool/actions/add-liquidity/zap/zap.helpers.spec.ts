@@ -3,6 +3,7 @@ import { Address, encodeAbiParameters, encodeEventTopics, erc20Abi, Log, parseUn
 import { describe, expect, it } from 'vitest'
 import {
   buildStableLegRatioKey,
+  calcTargetPoolShift,
   calcZapBptValueDelta,
   calcZapFallbackAmountInUsd,
   calcZapSwapPriceImpact,
@@ -10,6 +11,7 @@ import {
   extractProportionalBalances,
   formatZapValueDelta,
   getReceivedAmounts,
+  getTargetPoolRouteMessage,
   getZapBptValueDeltaColor,
   getZapPriceImpactLevel,
   hasZapPriceImpactEscalated,
@@ -395,5 +397,76 @@ describe('calcZapBptValueDelta, formatZapValueDelta & getZapBptValueDeltaColor',
     expect(getZapBptValueDeltaColor(-0.01)).toBe('font.secondary')
     expect(getZapBptValueDeltaColor(-0.025)).toBe('font.warning')
     expect(getZapBptValueDeltaColor(-0.06)).toBe('font.error')
+  })
+})
+
+describe('target pool routing', () => {
+  const pool = '0x79b9f0f0d0f51e064f544f18145fe0c94e925de1' as Address
+
+  // Balances of the Base GHO/USDC pool where zaps were seen reverting
+  const legs = [
+    {
+      tokenAddress: tokenA,
+      symbol: 'GHO',
+      decimals: 18,
+      proportionalAmount: 471.5,
+      isDirect: false,
+    },
+    {
+      tokenAddress: tokenB,
+      symbol: 'USDC',
+      decimals: 6,
+      proportionalAmount: 525.8,
+      isDirect: true,
+    },
+  ]
+
+  function hop(usdcIn: string, hopPool: string = pool) {
+    return {
+      pool: hopPool,
+      tokenIn: tokenB,
+      tokenOut: tokenA,
+      swapAmount: parseUnits(usdcIn, 6).toString(),
+      amountOut: parseUnits(usdcIn, 18).toString(),
+    }
+  }
+
+  // Outcomes match full-bundle simulations of the zap against that pool
+  it.each([
+    { usdcIn: '2.36', slippage: '0.5', fails: false },
+    { usdcIn: '4.73', slippage: '0.5', fails: true },
+    { usdcIn: '4.73', slippage: '1', fails: false },
+    { usdcIn: '9.46', slippage: '1', fails: true },
+    { usdcIn: '189.12', slippage: '1', fails: true },
+  ])(
+    'swapping $usdcIn USDC at $slippage% slippage fails: $fails',
+    ({ usdcIn, slippage, fails }) => {
+      const targetPoolShift = calcTargetPoolShift([[[hop(usdcIn)]]], legs, pool)
+      expect(!!getTargetPoolRouteMessage({ legs, targetPoolShift }, slippage)).toBe(fails)
+    }
+  )
+
+  it('names only the tokens that need swapping', () => {
+    const message = getTargetPoolRouteMessage({ legs, targetPoolShift: 0.1 }, '0.5')
+    expect(message).toContain('Swap to GHO first, then add liquidity.')
+  })
+
+  it.each([
+    { symbols: ['A', 'B'], expected: 'Swap to A and B first' },
+    { symbols: ['A', 'B', 'C'], expected: 'Swap to A, B, and C first' },
+  ])('lists $symbols.length tokens as a sentence', ({ symbols, expected }) => {
+    const swapLegs = symbols.map(symbol => ({ symbol, isDirect: false }))
+    const message = getTargetPoolRouteMessage({ legs: swapLegs, targetPoolShift: 0.1 }, '0.5')
+    expect(message).toContain(expected)
+  })
+
+  it('sums split paths through the pool and ignores other pools', () => {
+    const routes = [[[hop('10')], [hop('5'), hop('100', other)]], undefined]
+    expect(calcTargetPoolShift(routes, legs, pool)).toBeCloseTo(15 / 525.8, 6)
+  })
+
+  it('ignores missing or malformed route data', () => {
+    const malformed = [[[null, 'x', { pool }, { ...hop('10'), swapAmount: 'abc' }]]]
+    expect(calcTargetPoolShift([undefined, {}, ...malformed], legs, pool)).toBe(0)
   })
 })

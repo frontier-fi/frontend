@@ -2,6 +2,7 @@
 
 import {
   Box,
+  Button,
   Card,
   Divider,
   HStack,
@@ -113,6 +114,7 @@ export function ZapModal({
     bptOutValueDelta,
     amountInUsd,
     swapPriceImpact,
+    targetPoolRouteMessage,
     swapTxHashes,
     addLiquidityTxHash,
   } = zap
@@ -153,6 +155,8 @@ export function ZapModal({
     !zap.isQuoteLocked &&
     !!quote &&
     hasZapPriceImpactEscalated(approvedPriceImpactLevel, swapPriceImpact)
+
+  const isZapBlocked = isPriceImpactEscalated || (!isSuccess && !!targetPoolRouteMessage)
 
   const refreshBadge = isAutoRefreshActive ? (
     <Link
@@ -221,6 +225,10 @@ export function ZapModal({
                 content={quoteQuery.error?.message || 'Failed to build zap transaction'}
                 status="error"
               />
+            )}
+
+            {!isSuccess && targetPoolRouteMessage && (
+              <BalAlert content={targetPoolRouteMessage} status="error" />
             )}
 
             {isPriceImpactEscalated && (
@@ -398,7 +406,13 @@ export function ZapModal({
           </AnimateHeightChange>
         </ModalBody>
 
-        {isPreparingExecuteCalldata || isPriceImpactEscalated ? (
+        {isZapBlocked ? (
+          <Box pb="md" px="md" w="full">
+            <Button isDisabled size="lg" variant="primary" w="full">
+              Zap unavailable
+            </Button>
+          </Box>
+        ) : isPreparingExecuteCalldata ? (
           <Box pb="md" px="md" w="full">
             <DisabledTransactionButton />
           </Box>

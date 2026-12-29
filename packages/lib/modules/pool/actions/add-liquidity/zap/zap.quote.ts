@@ -11,11 +11,19 @@ import {
   KyberRoute,
 } from './kyber.api'
 import { verifyKyberBuiltRoute } from './kyber.calldata'
-import { computeSplit, hasZapSplitConverged, slippageToBps, subtractSlippage } from './zap.helpers'
+import {
+  calcTargetPoolShift,
+  computeSplit,
+  hasZapSplitConverged,
+  slippageToBps,
+  subtractSlippage,
+} from './zap.helpers'
 import { ZapLeg, ZapLegInput, ZapQuote, ZapQuoteMode, ZapTokenIn } from './zap.types'
 
 export type FetchKyberZapQuoteParams = {
   chain: AppChain
+  /** Pool being zapped into, used to detect swaps that route through it */
+  poolAddress: Address
   tokenIn: ZapTokenIn
   amountInRaw: bigint
   legs: ZapLegInput[]
@@ -64,6 +72,7 @@ function directLeg(leg: ZapLegInput, amountInRaw: bigint): ZapLeg {
 export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Promise<ZapQuote> {
   const {
     chain,
+    poolAddress,
     tokenIn,
     amountInRaw,
     legs,
@@ -292,5 +301,10 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
     swapRouter,
     isNativeIn,
     usesNativeDirectDeposit,
+    targetPoolShift: calcTargetPoolShift(
+      quotes.map(q => q?.route.routeSummary.route),
+      legs,
+      poolAddress
+    ),
   }
 }
